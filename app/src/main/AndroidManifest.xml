@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="EnglishVocabulary" android:theme="@android:style/Theme.Material.Light">
+        <activity android:name=".PromptActivity" android:label="Prompt" android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".VocabularyActivity" android:label="Vocabulary" android:exported="false" />
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
