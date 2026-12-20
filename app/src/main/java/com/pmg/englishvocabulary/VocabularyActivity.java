@@ -1,5 +1,7 @@
 package com.pmg.englishvocabulary;
 
+import com.pmg.englishvocabulary.VocabularyDatabase.SortColumn;
+
 import android.app.Activity;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteException;
@@ -9,6 +11,7 @@ import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
+import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
@@ -23,8 +26,9 @@ import java.util.concurrent.Executors;
 public class VocabularyActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final WordsAdapter adapter = new WordsAdapter();
-    private boolean byDate, descending;
-    private TextView wordHeader, dateHeader, empty;
+    private SortColumn column = SortColumn.WORD;
+    private boolean descending;
+    private TextView wordHeader, dateHeader, generatedHeader, empty;
     private ListView list;
     private int request;
 
@@ -32,16 +36,23 @@ public class VocabularyActivity extends Activity {
         super.onCreate(state);
         getActionBar().setDisplayHomeAsUpEnabled(true);
         if (state != null) {
-            byDate = state.getBoolean("byDate");
+            column = SortColumn.valueOf(state.getString("column", SortColumn.WORD.name()));
             descending = state.getBoolean("descending");
         }
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
+        Button generate = new Button(this);
+        generate.setText("Generate Lessons");
+        generate.setAllCaps(false);
+        generate.setEnabled(false);
+        page.addView(generate, -1, -2);
         LinearLayout header = row(true);
         wordHeader = (TextView) header.getChildAt(0);
         dateHeader = (TextView) header.getChildAt(1);
-        wordHeader.setOnClickListener(v -> sort(false));
-        dateHeader.setOnClickListener(v -> sort(true));
+        generatedHeader = (TextView) header.getChildAt(2);
+        wordHeader.setOnClickListener(v -> sort(SortColumn.WORD));
+        dateHeader.setOnClickListener(v -> sort(SortColumn.IMPORTED));
+        generatedHeader.setOnClickListener(v -> sort(SortColumn.GENERATED));
         page.addView(header);
         empty = new TextView(this);
         empty.setGravity(Gravity.CENTER);
@@ -58,11 +69,11 @@ public class VocabularyActivity extends Activity {
     private LinearLayout row(boolean header) {
         LinearLayout row = new LinearLayout(this);
         int pad = Math.round(12 * getResources().getDisplayMetrics().density);
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < 3; i++) {
             TextView cell = new TextView(this);
-            cell.setPadding(pad, pad, pad, pad);
-            cell.setGravity(Gravity.CENTER_VERTICAL);
-            cell.setTextSize(header ? 15 : i == 0 ? 17 : 14);
+            cell.setPadding(pad / 2, pad, pad / 2, pad);
+            cell.setGravity(i == 2 ? Gravity.CENTER : Gravity.CENTER_VERTICAL);
+            cell.setTextSize(header ? 14 : i == 0 ? 17 : 14);
             cell.setTextColor(header ? 0xff095b57 : i == 0 ? 0xff172d39 : 0xff465968);
             if (header) {
                 cell.setBackgroundColor(0xffdeefec);
@@ -74,27 +85,28 @@ public class VocabularyActivity extends Activity {
         return row;
     }
 
-    private void sort(boolean date) {
-        descending = date == byDate ? !descending : date;
-        byDate = date;
+    private void sort(SortColumn selected) {
+        descending = selected == column ? !descending : selected == SortColumn.IMPORTED;
+        column = selected;
         refresh();
     }
 
     private void refresh() {
         String arrow = descending ? " ↓" : " ↑";
-        wordHeader.setText("Słowo angielskie" + (byDate ? "" : arrow));
-        dateHeader.setText("Data importu" + (byDate ? arrow : ""));
-        boolean sortByDate = byDate;
+        wordHeader.setText("Word" + (column == SortColumn.WORD ? arrow : ""));
+        dateHeader.setText("Imported" + (column == SortColumn.IMPORTED ? arrow : ""));
+        generatedHeader.setText("Generated" + (column == SortColumn.GENERATED ? arrow : ""));
+        SortColumn selected = column;
         boolean reverse = descending;
         int current = ++request;
         worker.execute(() -> {
             ArrayList<String[]> rows = new ArrayList<>();
             SimpleDateFormat format = new SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.ROOT);
             try (VocabularyDatabase db = new VocabularyDatabase(getApplicationContext());
-                 Cursor cursor = db.getWords(sortByDate, reverse)) {
+                 Cursor cursor = db.getWords(selected, reverse)) {
                 while (cursor.moveToNext()) {
                     String date = cursor.isNull(1) ? "Brak daty" : format.format(new Date(cursor.getLong(1)));
-                    rows.add(new String[]{cursor.getString(0), date});
+                    rows.add(new String[]{cursor.getString(0), date, Boolean.toString(cursor.getInt(2) != 0)});
                 }
             } catch (SQLiteException e) {
                 runOnUiThread(() -> show(current, new ArrayList<>(), "Nie udało się odczytać słów."));
@@ -114,7 +126,7 @@ public class VocabularyActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
-        state.putBoolean("byDate", byDate);
+        state.putString("column", column.name());
         state.putBoolean("descending", descending);
     }
 
@@ -140,7 +152,7 @@ public class VocabularyActivity extends Activity {
         @Override public View getView(int position, View recycled, ViewGroup parent) {
             LinearLayout line = recycled == null ? row(false) : (LinearLayout) recycled;
             String[] entry = getItem(position);
-            for (int i = 0; i < 2; i++) ((TextView) line.getChildAt(i)).setText(entry[i]);
+            for (int i = 0; i < entry.length; i++) ((TextView) line.getChildAt(i)).setText(entry[i]);
             return line;
         }
     }

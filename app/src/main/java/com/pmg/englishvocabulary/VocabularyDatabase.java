@@ -10,9 +10,14 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
 final class VocabularyDatabase extends SQLiteOpenHelper {
+    private final Context appContext;
+    private static final String GENERATED_COLUMN =
+            "generated BOOLEAN NOT NULL DEFAULT 0 CHECK (generated IN (0, 1))";
     private static final String CREATE_SETTINGS =
             "CREATE TABLE settings (name TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)";
     private static final String KINDLE_QUERY =
@@ -20,12 +25,14 @@ final class VocabularyDatabase extends SQLiteOpenHelper {
             "WHERE w.lang = 'en' COLLATE NOCASE AND w.stem IS NOT NULL";
 
     VocabularyDatabase(Context context) {
-        super(context, "vocabulary.db", null, 3);
+        super(context, "vocabulary.db", null, 4);
+        appContext = context.getApplicationContext();
     }
 
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL(CREATE_SETTINGS);
-        db.execSQL("CREATE TABLE words (stem TEXT PRIMARY KEY NOT NULL, imported_at INTEGER)");
+        db.execSQL("CREATE TABLE words (stem TEXT PRIMARY KEY NOT NULL, imported_at INTEGER, " +
+                GENERATED_COLUMN + ")");
         db.execSQL("CREATE TABLE examples (stem TEXT NOT NULL REFERENCES words(stem), " +
                 "usage TEXT NOT NULL, PRIMARY KEY(stem, usage))");
     }
@@ -37,20 +44,40 @@ final class VocabularyDatabase extends SQLiteOpenHelper {
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
         if (oldVersion < 2) db.execSQL("ALTER TABLE words ADD COLUMN imported_at INTEGER");
         if (oldVersion < 3) db.execSQL(CREATE_SETTINGS);
+        if (oldVersion < 4) db.execSQL("ALTER TABLE words ADD COLUMN " + GENERATED_COLUMN);
     }
 
-    Cursor getWords(boolean byDate, boolean descending) {
+    enum SortColumn { WORD, IMPORTED, GENERATED }
+
+    Cursor getWords(SortColumn column, boolean descending) {
         String direction = descending ? " DESC" : " ASC";
-        String order = byDate ? "imported_at IS NULL, imported_at" + direction + ", stem ASC"
-                              : "stem" + direction;
+        String order;
+        switch (column) {
+            case IMPORTED:
+                order = "imported_at IS NULL, imported_at" + direction + ", stem ASC";
+                break;
+            case GENERATED:
+                order = "generated" + direction + ", stem ASC";
+                break;
+            default:
+                order = "stem" + direction;
+        }
         return getReadableDatabase().rawQuery(
-                "SELECT stem, imported_at FROM words ORDER BY " + order, null);
+                "SELECT stem, imported_at, generated FROM words ORDER BY " + order, null);
     }
 
-    String getPrompt() {
+    String getPrompt() throws IOException {
         try (Cursor cursor = getReadableDatabase().rawQuery(
                 "SELECT value FROM settings WHERE name = 'prompt'", null)) {
-            return cursor.moveToFirst() ? cursor.getString(0) : "";
+            if (cursor.moveToFirst()) return cursor.getString(0);
+        }
+        try (InputStreamReader reader = new InputStreamReader(
+                appContext.getAssets().open("default-prompt.txt"), StandardCharsets.UTF_8)) {
+            StringBuilder text = new StringBuilder();
+            char[] buffer = new char[2048];
+            int count;
+            while ((count = reader.read(buffer)) != -1) text.append(buffer, 0, count);
+            return text.toString();
         }
     }
 

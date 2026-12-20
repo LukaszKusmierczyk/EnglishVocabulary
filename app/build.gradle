@@ -2,7 +2,14 @@ plugins {
     id 'com.android.application' version '8.7.3'
 }
 
+def promptAssets = layout.buildDirectory.dir('generated/promptAssets')
+def preparePrompt = tasks.register('preparePrompt', Sync) {
+    from(rootProject.file('default-prompt.txt'))
+    into(promptAssets)
+}
+
 android {
+    sourceSets.main.assets.srcDir(promptAssets)
     namespace 'com.pmg.englishvocabulary'
     compileSdk 35
 
@@ -14,3 +21,5 @@ android {
         versionName '1.0'
     }
 }
+
+tasks.named('preBuild').configure { dependsOn(preparePrompt) }

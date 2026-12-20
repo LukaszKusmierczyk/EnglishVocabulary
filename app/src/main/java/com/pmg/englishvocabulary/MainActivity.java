@@ -19,6 +19,7 @@ public class MainActivity extends Activity {
     private static final int IMPORT = 1;
     private static final int VOCABULARY = 2;
     private static final int PROMPT = 3;
+    private static final int OPEN_AI = 4;
     private TextView message;
     private ImportTask task;
 
@@ -53,7 +54,9 @@ public class MainActivity extends Activity {
     @Override public boolean onCreateOptionsMenu(Menu menu) {
         menu.add(Menu.NONE, VOCABULARY, Menu.NONE, "Vocabulary");
         menu.add(Menu.NONE, IMPORT, Menu.NONE, "Import").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
-        menu.addSubMenu("Settings").add(Menu.NONE, PROMPT, Menu.NONE, "Prompt");
+        Menu settings = menu.addSubMenu("Settings");
+        settings.add(Menu.NONE, PROMPT, Menu.NONE, "Prompt");
+        settings.add(Menu.NONE, OPEN_AI, Menu.NONE, "OpenAI");
         return true;
     }
 
@@ -64,6 +67,10 @@ public class MainActivity extends Activity {
     }
 
     @Override public boolean onOptionsItemSelected(MenuItem item) {
+        if (item.getItemId() == OPEN_AI) {
+            startActivity(new Intent(this, OpenAIActivity.class));
+            return true;
+        }
         if (item.getItemId() == PROMPT) {
             startActivity(new Intent(this, PromptActivity.class));
             return true;

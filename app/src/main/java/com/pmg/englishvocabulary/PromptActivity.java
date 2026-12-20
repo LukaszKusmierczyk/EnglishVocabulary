@@ -13,6 +13,7 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.Toast;
 
+import java.io.IOException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -20,6 +21,7 @@ public class PromptActivity extends Activity {
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
     private EditText editor;
     private Button paste;
+    private Button clear;
     private Button save;
     private boolean loaded;
 
@@ -46,7 +48,14 @@ public class PromptActivity extends Activity {
         save.setText("Save");
         save.setAllCaps(false);
         save.setOnClickListener(v -> accessPrompt(editor.getText().toString()));
-        page.addView(save, -1, -2);
+        clear = new Button(this);
+        clear.setText("Clear");
+        clear.setAllCaps(false);
+        clear.setOnClickListener(v -> editor.getText().clear());
+        LinearLayout actions = new LinearLayout(this);
+        actions.addView(clear, new LinearLayout.LayoutParams(0, -2, 1));
+        actions.addView(save, new LinearLayout.LayoutParams(0, -2, 1));
+        page.addView(actions, -1, -2);
         setContentView(page);
 
         if (state != null && state.containsKey("draft")) {
@@ -78,6 +87,7 @@ public class PromptActivity extends Activity {
     private void accessPrompt(String value) {
         editor.setEnabled(false);
         paste.setEnabled(false);
+        clear.setEnabled(false);
         save.setEnabled(false);
         WORKER.execute(() -> {
             try (VocabularyDatabase db = new VocabularyDatabase(getApplicationContext())) {
@@ -91,7 +101,7 @@ public class PromptActivity extends Activity {
                     db.savePrompt(value);
                     notifyUser("Zapisano prompt.");
                 }
-            } catch (SQLiteException e) {
+            } catch (SQLiteException | IOException e) {
                 notifyUser(value == null ? "Nie udało się odczytać prompta." : "Nie udało się zapisać prompta.");
             } finally {
                 runOnUiThread(() -> {
@@ -102,6 +112,7 @@ public class PromptActivity extends Activity {
                     }
                     editor.setEnabled(true);
                     paste.setEnabled(true);
+                    clear.setEnabled(true);
                     save.setEnabled(true);
                 });
             }

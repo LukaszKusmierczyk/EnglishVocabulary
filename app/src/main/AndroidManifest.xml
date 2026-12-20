@@ -1,5 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
     <application android:label="EnglishVocabulary" android:theme="@android:style/Theme.Material.Light">
+        <activity android:name=".OpenAIActivity" android:label="OpenAI" android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
         <activity android:name=".PromptActivity" android:label="Prompt" android:exported="false"
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".VocabularyActivity" android:label="Vocabulary" android:exported="false" />
