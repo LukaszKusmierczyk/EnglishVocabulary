@@ -6,35 +6,60 @@ import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 import android.database.sqlite.SQLiteStatement;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import java.util.Locale;
 
 final class VocabularyDatabase extends SQLiteOpenHelper {
+    private static final int WORDS_PER_REQUEST = 10;
+    private static final String WORDS_PLACEHOLDER = "{{words_json}}";
     private final Context appContext;
+    private static WordFrequency frequency;
     private static final String GENERATED_COLUMN =
             "generated BOOLEAN NOT NULL DEFAULT 0 CHECK (generated IN (0, 1))";
     private static final String CREATE_SETTINGS =
             "CREATE TABLE settings (name TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)";
     private static final String KINDLE_QUERY =
             "SELECT w.stem, l.usage FROM WORDS w LEFT JOIN LOOKUPS l ON w.id = l.word_key " +
-            "WHERE w.lang = 'en' COLLATE NOCASE AND w.stem IS NOT NULL";
+            "WHERE w.lang = 'en' COLLATE NOCASE AND w.stem IS NOT NULL ORDER BY l.rowid";
+    private static final String PENDING_WORDS =
+            "SELECT w.id, w.stem, (SELECT e.usage FROM examples e WHERE e.stem = w.stem " +
+            "ORDER BY e.id LIMIT 1) FROM words w WHERE w.generated = 0 AND w.score >= ? ORDER BY w.id";
 
     VocabularyDatabase(Context context) {
-        super(context, "vocabulary.db", null, 4);
+        super(context, "vocabulary.db", null, 7);
         appContext = context.getApplicationContext();
     }
 
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL(CREATE_SETTINGS);
-        db.execSQL("CREATE TABLE words (stem TEXT PRIMARY KEY NOT NULL, imported_at INTEGER, " +
+        createVocabularyTables(db);
+        createLessonTables(db);
+        addScores(db);
+    }
+
+    private static void createLessonTables(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE lessons (word_id INTEGER PRIMARY KEY REFERENCES words(id), " +
+                "lesson_json TEXT NOT NULL, batch_id TEXT NOT NULL, created_at INTEGER NOT NULL)");
+        db.execSQL("CREATE TABLE lesson_job (singleton INTEGER PRIMARY KEY CHECK(singleton=1), " +
+                "file_id TEXT, batch_id TEXT, expected TEXT, status TEXT NOT NULL)");
+        db.execSQL("INSERT INTO lesson_job(singleton,status) VALUES(1,'')");
+    }
+
+    private static void createVocabularyTables(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE words (id INTEGER PRIMARY KEY, stem TEXT NOT NULL UNIQUE, imported_at INTEGER, " +
                 GENERATED_COLUMN + ")");
-        db.execSQL("CREATE TABLE examples (stem TEXT NOT NULL REFERENCES words(stem), " +
-                "usage TEXT NOT NULL, PRIMARY KEY(stem, usage))");
+        db.execSQL("CREATE TABLE examples (id INTEGER PRIMARY KEY, stem TEXT NOT NULL REFERENCES words(stem), " +
+                "usage TEXT NOT NULL, UNIQUE(stem, usage))");
     }
 
     @Override public void onConfigure(SQLiteDatabase db) {
@@ -45,14 +70,126 @@ final class VocabularyDatabase extends SQLiteOpenHelper {
         if (oldVersion < 2) db.execSQL("ALTER TABLE words ADD COLUMN imported_at INTEGER");
         if (oldVersion < 3) db.execSQL(CREATE_SETTINGS);
         if (oldVersion < 4) db.execSQL("ALTER TABLE words ADD COLUMN " + GENERATED_COLUMN);
+        if (oldVersion < 5) {
+            // Preserve the original insertion order and keep foreign keys enabled.
+            db.execSQL("ALTER TABLE examples RENAME TO old_examples");
+            db.execSQL("ALTER TABLE words RENAME TO old_words");
+            createVocabularyTables(db);
+            db.execSQL("INSERT INTO words (id, stem, imported_at, generated) SELECT rowid, stem, imported_at, generated FROM old_words");
+            db.execSQL("INSERT INTO examples (id, stem, usage) SELECT rowid, stem, usage FROM old_examples");
+            db.execSQL("DROP TABLE old_examples");
+            db.execSQL("DROP TABLE old_words");
+        }
+        if (oldVersion < 6) createLessonTables(db);
+        if (oldVersion < 7) addScores(db);
     }
 
-    enum SortColumn { WORD, IMPORTED, GENERATED }
+    private WordFrequency frequencies() {
+        synchronized (VocabularyDatabase.class) {
+            if (frequency == null) {
+                try {
+                    frequency = new WordFrequency(appContext.getAssets().open("subtlex-us.tsv"));
+                } catch (IOException e) {
+                    throw new android.database.sqlite.SQLiteException("Cannot load SUBTLEX-US", e);
+                }
+            }
+            return frequency;
+        }
+    }
+
+    private void addScores(SQLiteDatabase db) {
+        db.execSQL("ALTER TABLE words ADD COLUMN score INTEGER NOT NULL DEFAULT 1 CHECK(score BETWEEN 1 AND 10)");
+        db.execSQL("ALTER TABLE words ADD COLUMN frequency_count INTEGER NOT NULL DEFAULT 0");
+        try (Cursor rows = db.rawQuery("SELECT id,stem FROM words ORDER BY id", null);
+             SQLiteStatement update = db.compileStatement("UPDATE words SET score=?,frequency_count=? WHERE id=?")) {
+            while (rows.moveToNext()) {
+                int count = frequencies().count(rows.getString(1));
+                update.bindLong(1, WordFrequency.score(count));
+                update.bindLong(2, count);
+                update.bindLong(3, rows.getLong(0));
+                update.executeUpdateDelete();
+            }
+        }
+    }
+
+    void saveScore(long wordId, int score) {
+        if (score < 1 || score > 10) throw new IllegalArgumentException();
+        getWritableDatabase().execSQL("UPDATE words SET score=? WHERE id=?", new Object[]{score, wordId});
+    }
+
+    int threshold() {
+        try (Cursor row = getReadableDatabase().rawQuery(
+                "SELECT value FROM settings WHERE name='minimum_score'", null)) {
+            return row.moveToFirst() ? row.getInt(0) : WordFrequency.DEFAULT_THRESHOLD;
+        }
+    }
+
+    void saveThreshold(int minimum) {
+        if (minimum < 1 || minimum > 10) throw new IllegalArgumentException();
+        getWritableDatabase().execSQL("INSERT OR REPLACE INTO settings(name,value) VALUES('minimum_score',?)",
+                new Object[]{minimum});
+    }
+
+    int[] pendingCounts() {
+        int[] counts = new int[11];
+        try (Cursor rows = getReadableDatabase().rawQuery(
+                "SELECT score,COUNT(*) FROM words WHERE generated=0 GROUP BY score", null)) {
+            while (rows.moveToNext()) counts[rows.getInt(0)] = rows.getInt(1);
+        }
+        for (int i = 9; i >= 1; i--) counts[i] += counts[i + 1];
+        return counts;
+    }
+
+    BatchPayload prepareLessonPrompts(String model) throws IOException, JSONException {
+        String template = getPrompt();
+        if (!template.contains(WORDS_PLACEHOLDER)) {
+            throw new IllegalArgumentException("Prompt musi zawierać " + WORDS_PLACEHOLDER);
+        }
+        BatchPayload prompts = new BatchPayload(model, template);
+        try (Cursor rows = getReadableDatabase().rawQuery(PENDING_WORDS, new String[]{String.valueOf(threshold())})) {
+            JSONArray words = new JSONArray();
+            while (rows.moveToNext()) {
+                words.put(new JSONObject()
+                        .put("id", rows.getLong(0))
+                        .put("word", rows.getString(1))
+                        .put("context", rows.isNull(2) ? JSONObject.NULL : rows.getString(2)));
+                if (words.length() == WORDS_PER_REQUEST) {
+                    prompts.add(words);
+                    words = new JSONArray();
+                }
+            }
+            if (words.length() > 0) prompts.add(words);
+        }
+        return prompts;
+    }
+
+    void finishJob(String batchId, Map<Long, String> lessons, String status) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            long now = System.currentTimeMillis();
+            for (Map.Entry<Long, String> entry : lessons.entrySet()) {
+                db.execSQL("INSERT INTO lessons(word_id,lesson_json,batch_id,created_at) VALUES(?,?,?,?)",
+                        new Object[]{entry.getKey(), entry.getValue(), batchId, now});
+                db.execSQL("UPDATE words SET generated=1 WHERE id=?", new Object[]{entry.getKey()});
+            }
+            db.execSQL("UPDATE lesson_job SET file_id=NULL,batch_id=NULL,expected=NULL,status=?",
+                    new Object[]{status});
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    enum SortColumn { WORD, IMPORTED, GENERATED, SCORE }
 
     Cursor getWords(SortColumn column, boolean descending) {
         String direction = descending ? " DESC" : " ASC";
         String order;
         switch (column) {
+            case SCORE:
+                order = "score" + direction + ", stem ASC";
+                break;
             case IMPORTED:
                 order = "imported_at IS NULL, imported_at" + direction + ", stem ASC";
                 break;
@@ -63,7 +200,7 @@ final class VocabularyDatabase extends SQLiteOpenHelper {
                 order = "stem" + direction;
         }
         return getReadableDatabase().rawQuery(
-                "SELECT stem, imported_at, generated FROM words ORDER BY " + order, null);
+                "SELECT stem, imported_at, generated, score, frequency_count, id FROM words ORDER BY " + order, null);
     }
 
     String getPrompt() throws IOException {
@@ -111,13 +248,16 @@ final class VocabularyDatabase extends SQLiteOpenHelper {
         SQLiteDatabase db = getWritableDatabase();
         int added = 0;
         db.beginTransaction();
-        try (SQLiteStatement word = db.compileStatement("INSERT OR IGNORE INTO words (stem, imported_at) VALUES (?, ?)");
-             SQLiteStatement example = db.compileStatement("INSERT OR IGNORE INTO examples VALUES (?, ?)")) {
+        try (SQLiteStatement word = db.compileStatement("INSERT OR IGNORE INTO words (stem, imported_at, score, frequency_count) VALUES (?, ?, ?, ?)");
+             SQLiteStatement example = db.compileStatement("INSERT OR IGNORE INTO examples (stem, usage) VALUES (?, ?)")) {
             word.bindLong(2, System.currentTimeMillis());
             while (rows.moveToNext()) {
                 String stem = rows.getString(0).trim().toLowerCase(Locale.ROOT);
                 if (stem.isEmpty()) continue;
                 word.bindString(1, stem);
+                int count = frequencies().count(stem);
+                word.bindLong(3, WordFrequency.score(count));
+                word.bindLong(4, count);
                 added += word.executeUpdateDelete();
                 if (!rows.isNull(1)) {
                     String usage = rows.getString(1).trim();

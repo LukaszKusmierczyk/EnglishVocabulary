@@ -3,6 +3,7 @@ package com.pmg.englishvocabulary;
 import com.pmg.englishvocabulary.VocabularyDatabase.SortColumn;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteException;
 import android.os.Bundle;
@@ -15,6 +16,7 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -28,9 +30,14 @@ public class VocabularyActivity extends Activity {
     private final WordsAdapter adapter = new WordsAdapter();
     private SortColumn column = SortColumn.WORD;
     private boolean descending;
-    private TextView wordHeader, dateHeader, generatedHeader, empty;
+    private TextView wordHeader, dateHeader, generatedHeader, scoreHeader, empty, summary;
     private ListView list;
     private int request;
+    private Button generate, forget;
+    private TextView status;
+    private boolean active;
+    private int pending;
+    private int threshold;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -41,15 +48,42 @@ public class VocabularyActivity extends Activity {
         }
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        Button generate = new Button(this);
+        generate = new Button(this);
         generate.setText("Generate Lessons");
         generate.setAllCaps(false);
         generate.setEnabled(false);
+        generate.setOnClickListener(v -> {
+            if (active) {
+                LessonJob.run(this, false, null);
+            } else {
+                new AlertDialog.Builder(this).setTitle("Generate Lessons")
+                        .setMessage("Liczba słów: " + pending + ". Wysłać prompt, słowa i konteksty do OpenAI? " +
+                                "Generowanie jest płatne według cennika API.")
+                        .setNegativeButton("Anuluj", null)
+                        .setPositiveButton("Generuj", (dialog, which) -> LessonJob.run(this, true, null)).show();
+            }
+        });
         page.addView(generate, -1, -2);
+        summary = new TextView(this);
+        summary.setGravity(Gravity.CENTER);
+        summary.setPadding(12, 8, 12, 8);
+        page.addView(summary, -1, -2);
+        status = new TextView(this);
+        status.setGravity(Gravity.CENTER);
+        status.setPadding(16, 8, 16, 12);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        page.addView(status, -1, -2);
+        forget = new Button(this);
+        forget.setText("Usuń niepotwierdzone zgłoszenie");
+        forget.setAllCaps(false);
+        forget.setVisibility(View.GONE);
+        page.addView(forget, -1, -2);
         LinearLayout header = row(true);
         wordHeader = (TextView) header.getChildAt(0);
         dateHeader = (TextView) header.getChildAt(1);
         generatedHeader = (TextView) header.getChildAt(2);
+        scoreHeader = (TextView) header.getChildAt(3);
+        scoreHeader.setOnClickListener(v -> sort(SortColumn.SCORE));
         wordHeader.setOnClickListener(v -> sort(SortColumn.WORD));
         dateHeader.setOnClickListener(v -> sort(SortColumn.IMPORTED));
         generatedHeader.setOnClickListener(v -> sort(SortColumn.GENERATED));
@@ -63,60 +97,168 @@ public class VocabularyActivity extends Activity {
         list.setAdapter(adapter);
         page.addView(list, -1, -1);
         setContentView(page);
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        LessonJob.listen(this::updateJob);
+        updateJob();
+    }
+
+    @Override protected void onStop() {
+        LessonJob.listen(null);
+        super.onStop();
+    }
+
+    private void updateJob() {
+        generate.setEnabled(false);
+        forget.setVisibility(View.GONE);
+        if (LessonJob.running()) {
+            status.setVisibility(View.VISIBLE);
+            status.setText(active ? "Sprawdzanie statusu…" : "Przygotowywanie i wysyłanie paczek…");
+            return;
+        }
         refresh();
     }
 
     private LinearLayout row(boolean header) {
         LinearLayout row = new LinearLayout(this);
         int pad = Math.round(12 * getResources().getDisplayMetrics().density);
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 4; i++) {
             TextView cell = new TextView(this);
-            cell.setPadding(pad / 2, pad, pad / 2, pad);
-            cell.setGravity(i == 2 ? Gravity.CENTER : Gravity.CENTER_VERTICAL);
-            cell.setTextSize(header ? 14 : i == 0 ? 17 : 14);
+            cell.setPadding(pad / 3, pad, pad / 3, pad);
+            cell.setGravity(i >= 2 ? Gravity.CENTER : Gravity.CENTER_VERTICAL);
+            cell.setTextSize(header ? 13 : i == 0 ? 16 : 13);
             cell.setTextColor(header ? 0xff095b57 : i == 0 ? 0xff172d39 : 0xff465968);
             if (header) {
                 cell.setBackgroundColor(0xffdeefec);
                 cell.setMinHeight(4 * pad);
                 cell.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
             }
-            row.addView(cell, new LinearLayout.LayoutParams(0, -1, 1));
+            row.addView(cell, new LinearLayout.LayoutParams(0, -1, i == 3 ? 0.75f : 1f));
         }
         return row;
     }
 
     private void sort(SortColumn selected) {
-        descending = selected == column ? !descending : selected == SortColumn.IMPORTED;
+        descending = selected == column ? !descending :
+                selected == SortColumn.IMPORTED || selected == SortColumn.SCORE;
         column = selected;
         refresh();
     }
 
+    private void editScore(WordRow item) {
+        String[] choices = new String[10];
+        for (int i = 1; i <= 10; i++) {
+            choices[i - 1] = i + "/10" + (i == item.automatic ? "  •  auto" : "")
+                    + (i == threshold ? "  •  próg" : "");
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Ocena słowa „" + item.cells[0] + "”")
+                .setSingleChoiceItems(choices, item.score - 1, null)
+                .setNeutralButton("Auto (" + item.automatic + ")", (dialog, which) -> saveScore(item, item.automatic))
+                .setNegativeButton("Anuluj", null)
+                .setPositiveButton("Save", (dialog, which) ->
+                        saveScore(item, ((AlertDialog) dialog).getListView().getCheckedItemPosition() + 1))
+                .show();
+    }
+
+    private void saveScore(WordRow item, int score) {
+        if (item.score == score) return;
+        generate.setEnabled(false);
+        worker.execute(() -> {
+            try (VocabularyDatabase db = new VocabularyDatabase(getApplicationContext())) {
+                db.saveScore(item.id, score);
+            } catch (SQLiteException e) {
+                runOnUiThread(() -> Toast.makeText(getApplicationContext(),
+                        "Nie udało się zapisać oceny.", Toast.LENGTH_SHORT).show());
+            }
+        });
+        // The single-thread executor reads the list only after the write finishes.
+        refresh(item.id);
+    }
+
     private void refresh() {
+        refresh(-1);
+    }
+
+    private void refresh(long editedId) {
+        int first = list.getFirstVisiblePosition();
+        int top = list.getChildCount() == 0 ? 0 : list.getChildAt(0).getTop();
         String arrow = descending ? " ↓" : " ↑";
         wordHeader.setText("Word" + (column == SortColumn.WORD ? arrow : ""));
         dateHeader.setText("Imported" + (column == SortColumn.IMPORTED ? arrow : ""));
         generatedHeader.setText("Generated" + (column == SortColumn.GENERATED ? arrow : ""));
+        scoreHeader.setText("Score" + (column == SortColumn.SCORE ? arrow : ""));
         SortColumn selected = column;
         boolean reverse = descending;
         int current = ++request;
         worker.execute(() -> {
-            ArrayList<String[]> rows = new ArrayList<>();
+            ArrayList<WordRow> rows = new ArrayList<>();
             SimpleDateFormat format = new SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.ROOT);
             try (VocabularyDatabase db = new VocabularyDatabase(getApplicationContext());
-                 Cursor cursor = db.getWords(selected, reverse)) {
+                 Cursor cursor = db.getWords(selected, reverse);
+                 Cursor job = db.getReadableDatabase().rawQuery("SELECT file_id,status,batch_id FROM lesson_job", null)) {
+                job.moveToFirst();
+                boolean inProgress = !job.isNull(0);
+                String unconfirmed = job.isNull(2) ? job.getString(0) : null;
+                String progress = job.getString(1);
+                int minimum = db.threshold();
+                int remaining = 0, skipped = 0;
                 while (cursor.moveToNext()) {
+                    boolean generated = cursor.getInt(2) != 0;
+                    int score = cursor.getInt(3);
+                    boolean excluded = !generated && score < minimum;
+                    if (excluded) skipped++;
+                    else if (!generated) remaining++;
                     String date = cursor.isNull(1) ? "Brak daty" : format.format(new Date(cursor.getLong(1)));
-                    rows.add(new String[]{cursor.getString(0), date, Boolean.toString(cursor.getInt(2) != 0)});
+                    rows.add(new WordRow(cursor.getLong(5), cursor.getString(0), date, generated,
+                            score, cursor.getInt(4), excluded));
                 }
+                int count = remaining;
+                int below = skipped;
+                runOnUiThread(() -> {
+                    if (current != request || isDestroyed() || LessonJob.running()) return;
+                    active = inProgress;
+                    pending = count;
+                    threshold = minimum;
+                    summary.setText("Próg: " + minimum + "/10   •   " + (active ? "Spełnia próg: " : "Do wysłania: ")
+                            + count + "   •   Pominięte: " + below + "\nDotknij oceny, aby ją zmienić.");
+                    forget.setVisibility(unconfirmed == null ? View.GONE : View.VISIBLE);
+                    forget.setOnClickListener(v -> new AlertDialog.Builder(this)
+                            .setTitle("Usunąć lokalne zgłoszenie?")
+                            .setMessage("Najpierw użyj Check Status i sprawdź Batches w OpenAI. " +
+                                    "Usunięcie nie anuluje zdalnego zadania. Ponowne wysłanie może oznaczać drugą opłatę.")
+                            .setNegativeButton("Anuluj", null)
+                            .setPositiveButton("Usuń", (d, w) -> LessonJob.forgetUnconfirmed(this, unconfirmed)).show());
+                    generate.setText(active ? "Check Status" : "Generate Lessons");
+                    generate.setEnabled(active || count > 0);
+                    status.setText(progress);
+                    status.setVisibility(progress.isEmpty() ? View.GONE : View.VISIBLE);
+                });
             } catch (SQLiteException e) {
                 runOnUiThread(() -> show(current, new ArrayList<>(), "Nie udało się odczytać słów."));
                 return;
             }
-            runOnUiThread(() -> show(current, rows, "Brak słów. Wróć i wybierz Import z menu ⋮."));
+            runOnUiThread(() -> {
+                if (current != request || isDestroyed()) return;
+                show(current, rows, "Brak słów. Wróć i wybierz Import z menu ⋮.");
+                if (editedId < 0) return;
+                if (selected == SortColumn.SCORE) {
+                    for (int i = 0; i < rows.size(); i++) {
+                        if (rows.get(i).id == editedId) {
+                            list.setSelection(i);
+                            break;
+                        }
+                    }
+                } else {
+                    list.setSelectionFromTop(first, top);
+                }
+            });
         });
     }
 
-    private void show(int current, ArrayList<String[]> rows, String message) {
+    private void show(int current, ArrayList<WordRow> rows, String message) {
         if (current != request || isDestroyed()) return;
         empty.setText(message);
         adapter.rows = rows;
@@ -141,18 +283,39 @@ public class VocabularyActivity extends Activity {
         return true;
     }
 
+    private static final class WordRow {
+        final long id;
+        final int score, automatic;
+        final String[] cells;
+        final boolean excluded;
+
+        WordRow(long id, String word, String date, boolean generated, int score, int frequency, boolean excluded) {
+            this.id = id;
+            this.score = score;
+            this.automatic = WordFrequency.score(frequency);
+            this.excluded = excluded;
+            cells = new String[]{word, date, Boolean.toString(generated),
+                    score + (score != automatic ? " ✎" : frequency == 0 ? "*" : "") + (excluded ? "\npomiń" : "")};
+        }
+    }
+
     private final class WordsAdapter extends BaseAdapter {
-        ArrayList<String[]> rows = new ArrayList<>();
+        ArrayList<WordRow> rows = new ArrayList<>();
         @Override public int getCount() { return rows.size(); }
-        @Override public String[] getItem(int position) { return rows.get(position); }
-        @Override public long getItemId(int position) { return position; }
-        @Override public boolean areAllItemsEnabled() { return false; }
-        @Override public boolean isEnabled(int position) { return false; }
+        @Override public WordRow getItem(int position) { return rows.get(position); }
+        @Override public long getItemId(int position) { return getItem(position).id; }
 
         @Override public View getView(int position, View recycled, ViewGroup parent) {
             LinearLayout line = recycled == null ? row(false) : (LinearLayout) recycled;
-            String[] entry = getItem(position);
+            WordRow item = getItem(position);
+            String[] entry = item.cells;
+            line.setBackgroundColor(item.excluded ? 0xfffff4df : 0xffffffff);
             for (int i = 0; i < entry.length; i++) ((TextView) line.getChildAt(i)).setText(entry[i]);
+            TextView score = (TextView) line.getChildAt(3);
+            score.setTextColor(0xff00685f);
+            score.setMinHeight(Math.round(48 * getResources().getDisplayMetrics().density));
+            score.setContentDescription("Zmień ocenę słowa " + entry[0] + ", obecnie " + item.score + " na 10");
+            score.setOnClickListener(v -> editScore(item));
             return line;
         }
     }

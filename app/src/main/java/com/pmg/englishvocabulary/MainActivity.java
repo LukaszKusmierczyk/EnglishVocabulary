@@ -1,6 +1,8 @@
 package com.pmg.englishvocabulary;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.database.sqlite.SQLiteException;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
@@ -11,6 +13,7 @@ import android.view.Gravity;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -20,6 +23,7 @@ public class MainActivity extends Activity {
     private static final int VOCABULARY = 2;
     private static final int PROMPT = 3;
     private static final int OPEN_AI = 4;
+    private static final int FREQUENCY = 5;
     private TextView message;
     private ImportTask task;
 
@@ -57,16 +61,22 @@ public class MainActivity extends Activity {
         Menu settings = menu.addSubMenu("Settings");
         settings.add(Menu.NONE, PROMPT, Menu.NONE, "Prompt");
         settings.add(Menu.NONE, OPEN_AI, Menu.NONE, "OpenAI");
+        settings.add(Menu.NONE, FREQUENCY, Menu.NONE, "Minimum Score");
         return true;
     }
 
     @Override public boolean onPrepareOptionsMenu(Menu menu) {
         menu.findItem(IMPORT).setEnabled(!task.running);
         menu.findItem(VOCABULARY).setEnabled(!task.running);
+        menu.findItem(FREQUENCY).setEnabled(!task.running);
         return true;
     }
 
     @Override public boolean onOptionsItemSelected(MenuItem item) {
+        if (item.getItemId() == FREQUENCY) {
+            showThreshold();
+            return true;
+        }
         if (item.getItemId() == OPEN_AI) {
             startActivity(new Intent(this, OpenAIActivity.class));
             return true;
@@ -83,6 +93,53 @@ public class MainActivity extends Activity {
         startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), IMPORT);
         return true;
+    }
+
+    private void showThreshold() {
+        new Thread(() -> {
+            try (VocabularyDatabase db = new VocabularyDatabase(getApplicationContext())) {
+                int current = db.threshold();
+                int[] counts = db.pendingCounts();
+                String[] choices = new String[10];
+                for (int i = 1; i <= 10; i++) {
+                    choices[i - 1] = i + "/10   •   do wysłania: " + counts[i] + " z " + counts[1];
+                }
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    AlertDialog picker = new AlertDialog.Builder(this).setTitle("Minimalna ocena słowa")
+                            .setSingleChoiceItems(choices, current - 1, null)
+                            .setNegativeButton("Anuluj", null)
+                            .setNeutralButton("O skali", null)
+                            .setPositiveButton("Save", (dialog, which) -> {
+                                int minimum = ((AlertDialog) dialog).getListView().getCheckedItemPosition() + 1;
+                                saveThreshold(minimum);
+                            }).show();
+                    picker.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v ->
+                            new AlertDialog.Builder(this).setTitle("Częstość w dialogach • USA")
+                                    .setMessage("Ocena wynika z liczby wystąpień słowa na milion słów w napisach filmowych i telewizyjnych SUBTLEX-US (Brysbaert i New, 2009). To przybliżenie, które nie rozróżnia znaczeń ani najnowszych zmian języka.\n\n" +
+                                            "1 – poniżej 0,1\n2 – od 0,1\n3 – od 0,3\n4 – od 1\n5 – od 3\n6 – od 10\n7 – od 30\n8 – od 100\n9 – od 300\n10 – od 1000\n\n" +
+                                            "1* oznacza brak słowa w bazie. Próg 1 włącza wszystkie słowa. Zmiana progu dotyczy kolejnych wysyłek i zachowuje istniejące lekcje.")
+                                    .setPositiveButton("OK", null).show());
+                });
+            } catch (SQLiteException e) {
+                thresholdMessage("Nie udało się odczytać progu.");
+            }
+        }, "ReadThreshold").start();
+    }
+
+    private void saveThreshold(int minimum) {
+        new Thread(() -> {
+            try (VocabularyDatabase db = new VocabularyDatabase(getApplicationContext())) {
+                db.saveThreshold(minimum);
+                thresholdMessage("Zapisano próg: " + minimum + "/10.");
+            } catch (SQLiteException e) {
+                thresholdMessage("Nie udało się zapisać progu.");
+            }
+        }, "SaveThreshold").start();
+    }
+
+    private void thresholdMessage(String text) {
+        runOnUiThread(() -> Toast.makeText(getApplicationContext(), text, Toast.LENGTH_SHORT).show());
     }
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
