@@ -31,6 +31,15 @@ final class StudyStore {
         final long id, due, revision, created;
         final int slot, returns;
         final String word;
+        // A preview never uses a real scheduling token, even for an existing lesson.
+        Item(long wordId, String stem, boolean review) {
+            id = wordId;
+            word = stem;
+            slot = review ? 0 : NEW;
+            revision = -1;
+            due = created = returns = 0;
+        }
+        boolean preview() { return revision == -1; }
         Item(Cursor c) {
             id = c.getLong(0);
             word = c.getString(1);

@@ -37,6 +37,16 @@ public class ReviewActivity extends StudyScreen {
         String token = getIntent().getStringExtra(StudyReminder.TOKEN);
         StudyStore.WORK.execute(() -> {
             try (VocabularyDatabase helper = new VocabularyDatabase(getApplicationContext())) {
+                if (getIntent().getBooleanExtra(StudyReminder.PREVIEW,false)) {
+                    Flashcard card = Flashcard.from(StudyReminder.previewLesson(helper,target),0);
+                    runOnUiThread(() -> {
+                        if (isDestroyed() || isFinishing() || version!=request) return;
+                        page.removeAllViews();
+                        label("Test • bez zapisu postępów",16);
+                        showCard(card,0,token,null);
+                    });
+                    return;
+                }
                 StudyOptions options = StudyOptions.read(this);
                 StudyStore store = new StudyStore(helper,options);
                 long now = System.currentTimeMillis();
@@ -68,23 +78,26 @@ public class ReviewActivity extends StudyScreen {
                                 .putExtra(LessonActivity.WORD_ID,item.id)));
                         button("Later",() -> submit(item,-1));
                     } else {
-                        Flashcard card = Flashcard.from(lesson,item.slot);
-                        label("Powtórka • "+new String[]{"Rozumienie","Przypominanie","Kontekst"}[item.slot],16);
-                        label(card.question,23);
-                        if (item.token().equals(revealed)) {
-                            label(card.answer,20);
-                            for (int i=1;i<=4;i++) {
-                                int grade=i;
-                                button(Fsrs.RATINGS[i-1],() -> submit(item,grade));
-                            }
-                        } else button("Show Answer",() -> { revealed=item.token(); load(); });
-                        button("Later",() -> submit(item,-1));
+                        showCard(Flashcard.from(lesson,item.slot),item.slot,item.token(),item);
                     }
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> { if (!isDestroyed()) label("Nie udało się odczytać lekcji.",17); });
             }
         });
+    }
+
+    private void showCard(Flashcard card,int slot,String token,StudyStore.Item item) {
+        label("Powtórka • "+new String[]{"Rozumienie","Przypominanie","Kontekst"}[slot],16);
+        label(card.question,23);
+        if (token.equals(revealed)) {
+            label(card.answer,20);
+            for (int i=1;i<=4;i++) {
+                int grade=i;
+                button(Fsrs.RATINGS[i-1],() -> submit(item,grade));
+            }
+        } else button("Show Answer",() -> { revealed=token; load(); });
+        button("Later",() -> submit(item,-1));
     }
 
     private void next() {
@@ -95,6 +108,11 @@ public class ReviewActivity extends StudyScreen {
     }
 
     private void submit(StudyStore.Item item,int grade) {
+        if (getIntent().getBooleanExtra(StudyReminder.PREVIEW,false)) {
+            Toast.makeText(this,"Test zakończony. Postępy bez zmian.",Toast.LENGTH_SHORT).show();
+            finish();
+            return;
+        }
         if (submitting) return;
         submitting=true;
         StudyStore.WORK.execute(() -> {

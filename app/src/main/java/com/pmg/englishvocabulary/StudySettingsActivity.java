@@ -2,6 +2,7 @@ package com.pmg.englishvocabulary;
 
 import android.Manifest;
 import android.app.TimePickerDialog;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
@@ -29,6 +30,12 @@ public class StudySettingsActivity extends StudyScreen {
         reminders.setId(100);
         page.addView(reminders);
         permission = label("",15);
+        button("Test Notification", () -> new AlertDialog.Builder(this)
+                .setTitle("Test Notification")
+                .setItems(new String[]{"Nowe słowo • lekcja", "Powtórka • fiszka"},
+                        (dialog, index) -> test(index == 1))
+                .setNegativeButton("Anuluj",null).show());
+        label("Test działa od razu, także poza godzinami nauki. Nie zmienia postępów.",15);
         button("Ustawienia powiadomień Androida", () -> {
             Intent i = Build.VERSION.SDK_INT >= 26
                     ? new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName())
@@ -90,7 +97,16 @@ public class StudySettingsActivity extends StudyScreen {
         super.onResume();
         permission.setText(StudyReminder.allowed(this) ? "Android zezwala na powiadomienia." :
                 "Brak zgody Androida. Włącz przypomnienia i wybierz Save lub zmień uprawnienia systemowe.");
-        if (options.enabled) StudyReminder.schedule(this);
+        if (StudyOptions.read(this).enabled) StudyReminder.schedule(this);
+    }
+
+    private void test(boolean review) {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},review ? 3 : 2);
+            return;
+        }
+        StudyReminder.preview(this,review);
     }
 
     private void save() {
@@ -121,6 +137,7 @@ public class StudySettingsActivity extends StudyScreen {
     @Override public void onRequestPermissionsResult(int code,String[] names,int[] results) {
         super.onRequestPermissionsResult(code,names,results);
         if (code==1) saved();
+        if (code==2 || code==3) StudyReminder.preview(this,code==3);
     }
 
     private void saved() {

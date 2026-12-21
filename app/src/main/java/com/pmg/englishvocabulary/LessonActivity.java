@@ -50,6 +50,11 @@ public class LessonActivity extends StudyScreen {
         int version = ++loadVersion;
         StudyStore.WORK.execute(() -> {
             try (VocabularyDatabase db = new VocabularyDatabase(getApplicationContext())) {
+                if (getIntent().getBooleanExtra(StudyReminder.PREVIEW,false)) {
+                    JSONObject sample = StudyReminder.previewLesson(db,wordId);
+                    runOnUiThread(() -> { if (version == loadVersion) display(sample,y); });
+                    return;
+                }
                 String json = db.getLesson(wordId);
                 JSONObject lesson = json == null ? null : new JSONObject(json);
                 StudyOptions options = StudyOptions.read(this);
@@ -113,11 +118,13 @@ public class LessonActivity extends StudyScreen {
             return;
         }
         String word = lesson.optString("word");
-        setTitle(word);
+        boolean preview = getIntent().getBooleanExtra(StudyReminder.PREVIEW,false);
+        setTitle(preview ? "Test • " + word : word);
         regenerate = new Button(this);
         regenerate.setAllCaps(false);
         regenerate.setOnClickListener(v -> SingleLesson.confirm(this, wordId, word, true));
-        page.addView(regenerate, -1, -2);
+        if (!preview) page.addView(regenerate, -1, -2);
+        else label("Podgląd testowy • bez zapisu postępów",16);
         updateButton();
         text(word, 32, true);
         text(LessonText.format(lesson.opt("partOfSpeech")) + "  •  " +
