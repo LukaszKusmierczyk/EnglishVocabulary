@@ -17,6 +17,9 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.Set;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.Locale;
 
 final class VocabularyDatabase extends SQLiteOpenHelper {
@@ -31,9 +34,11 @@ final class VocabularyDatabase extends SQLiteOpenHelper {
     private static final String KINDLE_QUERY =
             "SELECT w.stem, l.usage FROM WORDS w LEFT JOIN LOOKUPS l ON w.id = l.word_key " +
             "WHERE w.lang = 'en' COLLATE NOCASE AND w.stem IS NOT NULL ORDER BY l.rowid";
-    private static final String PENDING_WORDS =
+    private static final String WORD_CONTEXT =
             "SELECT w.id, w.stem, (SELECT e.usage FROM examples e WHERE e.stem = w.stem " +
-            "ORDER BY e.id LIMIT 1) FROM words w WHERE w.generated = 0 AND w.score >= ? ORDER BY w.id";
+            "ORDER BY e.id LIMIT 1) FROM words w ";
+    private static final String PENDING_WORDS = WORD_CONTEXT +
+            "WHERE w.generated = 0 AND w.score >= ? ORDER BY w.id";
 
     VocabularyDatabase(Context context) {
         super(context, "vocabulary.db", null, 7);
@@ -140,19 +145,58 @@ final class VocabularyDatabase extends SQLiteOpenHelper {
         return counts;
     }
 
-    BatchPayload prepareLessonPrompts(String model) throws IOException, JSONException {
+    BatchPayload payload(String model) throws IOException {
         String template = getPrompt();
         if (!template.contains(WORDS_PLACEHOLDER)) {
             throw new IllegalArgumentException("Prompt musi zawierać " + WORDS_PLACEHOLDER);
         }
-        BatchPayload prompts = new BatchPayload(model, template);
+        return new BatchPayload(model, template);
+    }
+
+    private static JSONObject word(Cursor row) throws JSONException {
+        return new JSONObject().put("id", row.getLong(0)).put("word", row.getString(1))
+                .put("context", row.isNull(2) ? JSONObject.NULL : row.getString(2));
+    }
+
+    Set<Long> batchWordIds() throws JSONException {
+        Set<Long> ids = new HashSet<>();
+        try (Cursor row = getReadableDatabase().rawQuery("SELECT expected FROM lesson_job", null)) {
+            if (!row.moveToFirst() || row.isNull(0)) return ids;
+            JSONObject groups = new JSONObject(row.getString(0));
+            for (Iterator<String> it = groups.keys(); it.hasNext();) {
+                JSONObject words = groups.getJSONObject(it.next());
+                for (Iterator<String> keys = words.keys(); keys.hasNext();) ids.add(Long.valueOf(keys.next()));
+            }
+        }
+        return ids;
+    }
+
+    JSONObject singleWord(long id, boolean regenerate) throws JSONException {
+        try (Cursor row = getReadableDatabase().rawQuery(WORD_CONTEXT + "WHERE w.id=? AND w.generated=?",
+                new String[]{Long.toString(id), regenerate ? "1" : "0"})) {
+            return row.moveToFirst() ? word(row) : null;
+        }
+    }
+
+    void saveSingle(long wordId, String json, String responseId) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            db.execSQL("INSERT OR REPLACE INTO lessons(word_id,lesson_json,batch_id,created_at) VALUES(?,?,?,?)",
+                    new Object[]{wordId, json, responseId, System.currentTimeMillis()});
+            db.execSQL("UPDATE words SET generated=1 WHERE id=?", new Object[]{wordId});
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    BatchPayload prepareLessonPrompts(String model) throws IOException, JSONException {
+        BatchPayload prompts = payload(model);
         try (Cursor rows = getReadableDatabase().rawQuery(PENDING_WORDS, new String[]{String.valueOf(threshold())})) {
             JSONArray words = new JSONArray();
             while (rows.moveToNext()) {
-                words.put(new JSONObject()
-                        .put("id", rows.getLong(0))
-                        .put("word", rows.getString(1))
-                        .put("context", rows.isNull(2) ? JSONObject.NULL : rows.getString(2)));
+                words.put(word(rows));
                 if (words.length() == WORDS_PER_REQUEST) {
                     prompts.add(words);
                     words = new JSONArray();
@@ -161,6 +205,14 @@ final class VocabularyDatabase extends SQLiteOpenHelper {
             if (words.length() > 0) prompts.add(words);
         }
         return prompts;
+    }
+
+    String getLesson(long wordId) {
+        try (Cursor row = getReadableDatabase().rawQuery(
+                "SELECT l.lesson_json FROM lessons l JOIN words w ON w.id=l.word_id " +
+                        "WHERE w.generated=1 AND w.id=?", new String[]{Long.toString(wordId)})) {
+            return row.moveToFirst() ? row.getString(0) : null;
+        }
     }
 
     void finishJob(String batchId, Map<Long, String> lessons, String status) {

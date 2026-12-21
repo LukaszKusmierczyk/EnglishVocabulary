@@ -27,7 +27,12 @@ final class BatchPayload {
             ids.put(Long.toString(word.getLong("id")), word.getString("word"));
         }
         expected.put(request, ids);
-        JSONObject body = new JSONObject().put("model", model)
+        jsonl.append(new JSONObject().put("custom_id", request).put("method", "POST")
+                .put("url", ENDPOINT).put("body", body(words))).append('\n');
+    }
+
+    JSONObject body(JSONArray words) throws JSONException {
+        return new JSONObject().put("model", model)
                 .put("instructions", "Return JSON with a lessons array. Copy each numeric id and word exactly. " +
                         "Always include lemma, partOfSpeech, ipa, pronunciation, cefrLevel, contextExplanation, " +
                         "synonyms, antonyms, relatedWords, mnemonic and arrays meanings (1+), examples (4), " +
@@ -36,8 +41,6 @@ final class BatchPayload {
                 .put("input", template.replace("{{words_json}}", words.toString()))
                 .put("store", false)
                 .put("text", new JSONObject().put("format", new JSONObject().put("type", "json_object")));
-        jsonl.append(new JSONObject().put("custom_id", request).put("method", "POST")
-                .put("url", ENDPOINT).put("body", body)).append('\n');
     }
 
     static int count(JSONObject expected) throws JSONException {
@@ -63,30 +66,40 @@ final class BatchPayload {
                 JSONObject ids = expected.getJSONObject(record.getString("custom_id"));
                 JSONObject response = record.getJSONObject("response");
                 if (response.optInt("status_code") != 200) return;
-                JSONObject body = response.getJSONObject("body");
-                if (!"completed".equals(body.optString("status"))) return;
-                JSONArray output = body.getJSONArray("output");
-                StringBuilder text = new StringBuilder();
-                for (int i = 0; i < output.length(); i++) {
-                    JSONObject item = output.getJSONObject(i);
-                    if (!"message".equals(item.optString("type"))) continue;
-                    JSONArray content = item.getJSONArray("content");
-                    for (int j = 0; j < content.length(); j++) {
-                        JSONObject part = content.getJSONObject(j);
-                        if ("output_text".equals(part.optString("type"))) text.append(part.getString("text"));
-                    }
-                }
-                JSONArray items = new JSONObject(text.toString()).getJSONArray("lessons");
-                for (int i = 0; i < items.length(); i++) {
-                    JSONObject lesson = items.optJSONObject(i);
-                    if (lesson == null) continue;
-                    String id = lesson.optString("id");
-                    if (!ids.has(id) || !ids.getString(id).equals(lesson.optString("word"))) continue;
-                    if (!complete(lesson)) continue;
-                    lessons.put(Long.valueOf(id), lesson.toString());
-                }
+                acceptBody(response.getJSONObject("body"), ids);
             } catch (JSONException ignored) {
                 // Invalid requests stay pending so the user can retry only missing lessons.
+            }
+        }
+
+        static String single(JSONObject response, JSONObject word) throws JSONException {
+            long id = word.getLong("id");
+            Results result = new Results(new JSONObject());
+            result.acceptBody(response, new JSONObject().put(Long.toString(id), word.getString("word")));
+            return result.lessons.get(id);
+        }
+
+        private void acceptBody(JSONObject body, JSONObject ids) throws JSONException {
+            if (!"completed".equals(body.optString("status"))) return;
+            JSONArray output = body.getJSONArray("output");
+            StringBuilder text = new StringBuilder();
+            for (int i = 0; i < output.length(); i++) {
+                JSONObject item = output.getJSONObject(i);
+                if (!"message".equals(item.optString("type"))) continue;
+                JSONArray content = item.getJSONArray("content");
+                for (int j = 0; j < content.length(); j++) {
+                    JSONObject part = content.getJSONObject(j);
+                    if ("output_text".equals(part.optString("type"))) text.append(part.getString("text"));
+                }
+            }
+            JSONArray items = new JSONObject(text.toString()).getJSONArray("lessons");
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject lesson = items.optJSONObject(i);
+                if (lesson == null) continue;
+                String id = lesson.optString("id");
+                if (!ids.has(id) || !ids.getString(id).equals(lesson.optString("word"))) continue;
+                if (!complete(lesson)) continue;
+                lessons.put(Long.valueOf(id), lesson.toString());
             }
         }
 

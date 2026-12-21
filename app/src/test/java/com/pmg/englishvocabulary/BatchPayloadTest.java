@@ -52,6 +52,25 @@ public class BatchPayloadTest {
         assertEquals("word4", new JSONObject(results.lessons.get(4L)).getString("word"));
     }
 
+    @Test public void singleResponseMatchesBatchContractAndRejectsBadReplacements() throws Exception {
+        JSONObject input = word(1);
+        JSONArray words = new JSONArray().put(input);
+        BatchPayload payload = new BatchPayload("gpt-5.4-mini", "JSON\n{{words_json}}");
+        payload.add(words);
+        JSONObject body = payload.body(words);
+        assertEquals(new JSONObject(payload.jsonl.toString()).getJSONObject("body").toString(), body.toString());
+        assertEquals(1, new JSONArray(body.getString("input").substring(5)).length());
+        JSONObject good = new JSONObject(response("words-1", "completed", new JSONArray().put(lesson(1))))
+                .getJSONObject("response").getJSONObject("body");
+        assertEquals("word1", new JSONObject(BatchPayload.Results.single(good, input)).getString("word"));
+        assertNull(BatchPayload.Results.single(good, word(2)));
+        assertNull(BatchPayload.Results.single(good, word(1).put("word", "another")));
+        assertNull(BatchPayload.Results.single(good.put("status","incomplete"), input));
+        JSONObject partial = new JSONObject(response("words-1", "completed", new JSONArray().put(word(1))))
+                .getJSONObject("response").getJSONObject("body");
+        assertNull(BatchPayload.Results.single(partial, input));
+    }
+
     @Test public void ignoresErrorsAndIncompleteOrMismatchedLessons() throws Exception {
         BatchPayload payload = new BatchPayload("model", "{{words_json}}");
         payload.add(new JSONArray().put(word(1)));

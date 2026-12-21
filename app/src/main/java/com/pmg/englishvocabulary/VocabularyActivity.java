@@ -4,6 +4,8 @@ import com.pmg.englishvocabulary.VocabularyDatabase.SortColumn;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Intent;
+import android.graphics.Paint;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteException;
 import android.os.Bundle;
@@ -22,6 +24,9 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.Locale;
+import java.util.Set;
+import java.util.Collections;
+import org.json.JSONException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -38,6 +43,7 @@ public class VocabularyActivity extends Activity {
     private boolean active;
     private int pending;
     private int threshold;
+    private Set<Long> batchWords = Collections.emptySet();
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -102,23 +108,35 @@ public class VocabularyActivity extends Activity {
     @Override protected void onStart() {
         super.onStart();
         LessonJob.listen(this::updateJob);
+        SingleLesson.listen((id, regenerated, success) -> {
+            updateJob();
+            if (success && !regenerated && !isFinishing()) {
+                startActivity(new Intent(this, LessonActivity.class).putExtra(LessonActivity.WORD_ID, id));
+            }
+        });
         updateJob();
     }
 
     @Override protected void onStop() {
         LessonJob.listen(null);
+        SingleLesson.listen(null);
         super.onStop();
     }
 
     private void updateJob() {
         generate.setEnabled(false);
         forget.setVisibility(View.GONE);
+        adapter.notifyDataSetChanged();
+        if (SingleLesson.running()) {
+            status.setVisibility(View.VISIBLE);
+            status.setText("Generowanie pojedynczej lekcji…");
+        }
         if (LessonJob.running()) {
             status.setVisibility(View.VISIBLE);
             status.setText(active ? "Sprawdzanie statusu…" : "Przygotowywanie i wysyłanie paczek…");
             return;
         }
-        refresh();
+        refresh(0);
     }
 
     private LinearLayout row(boolean header) {
@@ -204,6 +222,7 @@ public class VocabularyActivity extends Activity {
                 String unconfirmed = job.isNull(2) ? job.getString(0) : null;
                 String progress = job.getString(1);
                 int minimum = db.threshold();
+                Set<Long> queued = db.batchWordIds();
                 int remaining = 0, skipped = 0;
                 while (cursor.moveToNext()) {
                     boolean generated = cursor.getInt(2) != 0;
@@ -220,6 +239,7 @@ public class VocabularyActivity extends Activity {
                 runOnUiThread(() -> {
                     if (current != request || isDestroyed() || LessonJob.running()) return;
                     active = inProgress;
+                    batchWords = queued;
                     pending = count;
                     threshold = minimum;
                     summary.setText("Próg: " + minimum + "/10   •   " + (active ? "Spełnia próg: " : "Do wysłania: ")
@@ -232,11 +252,11 @@ public class VocabularyActivity extends Activity {
                             .setNegativeButton("Anuluj", null)
                             .setPositiveButton("Usuń", (d, w) -> LessonJob.forgetUnconfirmed(this, unconfirmed)).show());
                     generate.setText(active ? "Check Status" : "Generate Lessons");
-                    generate.setEnabled(active || count > 0);
-                    status.setText(progress);
-                    status.setVisibility(progress.isEmpty() ? View.GONE : View.VISIBLE);
+                    generate.setEnabled(!SingleLesson.running() && (active || count > 0));
+                    status.setText(SingleLesson.running() ? "Generowanie pojedynczej lekcji…" : progress);
+                    status.setVisibility(status.length() == 0 ? View.GONE : View.VISIBLE);
                 });
-            } catch (SQLiteException e) {
+            } catch (SQLiteException | JSONException e) {
                 runOnUiThread(() -> show(current, new ArrayList<>(), "Nie udało się odczytać słów."));
                 return;
             }
@@ -244,7 +264,7 @@ public class VocabularyActivity extends Activity {
                 if (current != request || isDestroyed()) return;
                 show(current, rows, "Brak słów. Wróć i wybierz Import z menu ⋮.");
                 if (editedId < 0) return;
-                if (selected == SortColumn.SCORE) {
+                if (editedId > 0 && selected == SortColumn.SCORE) {
                     for (int i = 0; i < rows.size(); i++) {
                         if (rows.get(i).id == editedId) {
                             list.setSelection(i);
@@ -287,14 +307,15 @@ public class VocabularyActivity extends Activity {
         final long id;
         final int score, automatic;
         final String[] cells;
-        final boolean excluded;
+        final boolean excluded, generated;
 
         WordRow(long id, String word, String date, boolean generated, int score, int frequency, boolean excluded) {
             this.id = id;
             this.score = score;
             this.automatic = WordFrequency.score(frequency);
             this.excluded = excluded;
-            cells = new String[]{word, date, Boolean.toString(generated),
+            this.generated = generated;
+            cells = new String[]{word, date, generated ? "Ready" : "Generate",
                     score + (score != automatic ? " ✎" : frequency == 0 ? "*" : "") + (excluded ? "\npomiń" : "")};
         }
     }
@@ -311,6 +332,24 @@ public class VocabularyActivity extends Activity {
             String[] entry = item.cells;
             line.setBackgroundColor(item.excluded ? 0xfffff4df : 0xffffffff);
             for (int i = 0; i < entry.length; i++) ((TextView) line.getChildAt(i)).setText(entry[i]);
+            TextView word = (TextView) line.getChildAt(0);
+            word.setTextColor(item.generated ? 0xff00685f : 0xff172d39);
+            word.setPaintFlags(item.generated ? word.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG
+                    : word.getPaintFlags() & ~Paint.UNDERLINE_TEXT_FLAG);
+            word.setContentDescription(item.generated ? "Otwórz lekcję: " + entry[0] : null);
+            word.setOnClickListener(item.generated ? v -> startActivity(new Intent(
+                    VocabularyActivity.this, LessonActivity.class).putExtra(LessonActivity.WORD_ID, item.id)) : null);
+            word.setClickable(item.generated);
+            TextView action = (TextView) line.getChildAt(2);
+            boolean waiting = batchWords.contains(item.id) || SingleLesson.pending(item.id);
+            boolean available = !waiting && !item.generated && !SingleLesson.running() && !LessonJob.running();
+            action.setText(waiting ? "Pending" : entry[2]);
+            action.setTextColor(waiting ? 0xff865600 : available || item.generated ? 0xff00685f : 0xff526575);
+            action.setBackgroundColor(available ? 0xffdeefec : 0x00000000);
+            action.setContentDescription(available ? "Generuj lekcję: " + entry[0] : null);
+            action.setOnClickListener(available ? v ->
+                    SingleLesson.confirm(VocabularyActivity.this, item.id, entry[0], false) : null);
+            action.setClickable(available);
             TextView score = (TextView) line.getChildAt(3);
             score.setTextColor(0xff00685f);
             score.setMinHeight(Math.round(48 * getResources().getDisplayMetrics().density));

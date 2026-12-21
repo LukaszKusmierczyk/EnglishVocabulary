@@ -36,7 +36,7 @@ public final class LessonJob extends JobService {
     }
 
     @Override public boolean onStartJob(JobParameters params) {
-        if (busy) return false;
+        if (busy || SingleLesson.running()) return false;
         current = params;
         run(this, false, () -> {
             if (current == params) {
@@ -57,7 +57,7 @@ public final class LessonJob extends JobService {
     }
 
     private static void run(Context context, boolean submit, Runnable done, String forgetFile) {
-        if (busy) return;
+        if (busy || SingleLesson.running()) return;
         busy = true;
         Context app = context.getApplicationContext();
         if (listener != null) listener.run();

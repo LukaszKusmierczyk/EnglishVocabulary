@@ -1,0 +1,89 @@
+// Only this workstation's explicitly selected wireless phone receives debug builds.
+class WifiDeploy {
+    static String adb(File binary, List<String> args, int seconds = 15) {
+        def process = new ProcessBuilder([binary.absolutePath] + args).redirectErrorStream(true).start()
+        def output = new StringBuilder()
+        def reader = process.consumeProcessOutputStream(output)
+        if (!process.waitFor(seconds, java.util.concurrent.TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            throw new GradleException('ADB timed out. Check Wireless debugging on the phone.')
+        }
+        reader.join()
+        if (process.exitValue() != 0) throw new GradleException(output.toString().trim())
+        return output.toString().trim()
+    }
+
+    static Map phones(File binary) {
+        def found = [:]
+        adb(binary, ['devices']).readLines().each { line ->
+            def parts = line.trim().split(/\s+/)
+            if (parts.size() != 2 || parts[1] != 'device') return
+            String target = parts[0]
+            if (!target.contains('._adb-tls-connect._tcp') && !(target ==~ /(?:[0-9.]+|\[[0-9a-fA-F:]+\]):[0-9]+/)) return
+            String serial = adb(binary, ['-s', target, 'shell', 'getprop', 'ro.serialno'])
+            if (serial && serial != 'unknown' && serial ==~ /[A-Za-z0-9._-]+/) found[serial] = target
+        }
+        return found
+    }
+
+    static void install(File binary, File pin, File apk, boolean required) {
+        String serial = pin.isFile() ? pin.text.trim() : ''
+        File stamp = new File(apk.parentFile, 'wifi-installed.txt')
+        String version = serial + ':' + java.security.MessageDigest.getInstance('SHA-256').digest(apk.bytes).encodeHex()
+        if (!required && stamp.isFile() && stamp.text == version) return
+        String target = serial ? phones(binary)[serial] : null
+        if (!target) {
+            String message = 'Wi-Fi ADB: configured phone unavailable. APK ready. Run :app:deployWifi after connecting.'
+            if (required) throw new GradleException(message)
+            println message
+            return
+        }
+        def device = ['-s', target]
+        String installed = adb(binary, device + ['install', '-r', apk.absolutePath], 120)
+        if (!installed.readLines().any { it.trim() == 'Success' }) throw new GradleException(installed)
+        String launch = adb(binary, device + ['shell', 'am', 'start', '-W', '-S', '-n',
+                'pl.example.englishvocabulary/com.pmg.englishvocabulary.MainActivity'], 45)
+        if (!launch.contains('Status: ok')) throw new GradleException(launch)
+        stamp.text = version
+        println 'Wi-Fi ADB: EnglishVocabulary installed and launched.'
+    }
+}
+
+def phoneFile = rootProject.file('.wifi-phone')
+def adbBinary = androidComponents.sdkComponents.adb
+def debugApk = layout.buildDirectory.file('outputs/apk/debug/app-debug.apk')
+tasks.register('deployWifi') {
+    group = 'install'
+    description = 'Install and open the debug build on the selected wireless phone.'
+    dependsOn 'assembleDebug'
+    doLast { WifiDeploy.install(adbBinary.get().asFile, phoneFile, debugApk.get().asFile, true) }
+}
+
+tasks.register('selectWifiPhone') {
+    group = 'install'
+    description = 'Remember the single connected Wi-Fi phone for automatic debug deployment.'
+    doLast {
+        def phones = WifiDeploy.phones(adbBinary.get().asFile)
+        if (phones.size() != 1) throw new GradleException('Connect exactly one wireless phone before selecting it.')
+        phoneFile.text = phones.keySet().first()
+        println 'Wi-Fi ADB: phone selected. Automatic debug deployment enabled.'
+    }
+}
+
+def autoDeploy = !gradle.startParameter.taskNames.any { it.tokenize(':').last() == 'deployWifi' }
+def skip = providers.gradleProperty('skipWifiDeploy').isPresent()
+def apkCopy = rootProject.file('EnglishVocabulary.apk')
+tasks.configureEach {
+    if (name != 'assembleDebug') return
+    doLast {
+        File apk = debugApk.get().asFile
+        java.nio.file.Files.copy(apk.toPath(), apkCopy.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        if (phoneFile.isFile() && autoDeploy && !skip) {
+            try {
+                WifiDeploy.install(adbBinary.get().asFile, phoneFile, apk, false)
+            } catch (Exception e) {
+                logger.warn("Wi-Fi ADB: deployment failed. APK ready. ${e.message}")
+            }
+        }
+    }
+}

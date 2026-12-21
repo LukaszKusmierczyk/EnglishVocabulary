@@ -8,6 +8,7 @@
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".PromptActivity" android:label="Prompt" android:exported="false"
             android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".LessonActivity" android:label="Lekcja" android:exported="false" />
         <activity android:name=".VocabularyActivity" android:label="Vocabulary" android:exported="false" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>

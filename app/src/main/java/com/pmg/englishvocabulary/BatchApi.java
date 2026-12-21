@@ -31,6 +31,10 @@ final class BatchApi {
         return request("files", "multipart/form-data; boundary=" + boundary, form, null).getString("id");
     }
 
+    JSONObject respond(JSONObject body) throws IOException, JSONException {
+        return request("responses", "application/json", body.toString(), null);
+    }
+
     JSONObject create(String file) throws IOException, JSONException {
         JSONObject data = new JSONObject().put("input_file_id", file)
                 .put("endpoint", BatchPayload.ENDPOINT).put("completion_window", "24h");
@@ -72,7 +76,7 @@ final class BatchApi {
             http.setInstanceFollowRedirects(false);
             http.setUseCaches(false);
             http.setConnectTimeout(15000);
-            http.setReadTimeout(60000);
+            http.setReadTimeout("responses".equals(path) ? 180000 : 60000);
             http.setRequestProperty("Authorization", "Bearer " + key);
             if (payload != null) {
                 byte[] bytes = payload.getBytes(StandardCharsets.UTF_8);
