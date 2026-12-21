@@ -1,15 +1,30 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application android:label="EnglishVocabulary" android:theme="@android:style/Theme.Material.Light">
+        <receiver android:name=".StudyReminder" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+            </intent-filter>
+        </receiver>
+        <activity android:name=".StudySettingsActivity" android:label="Learning" android:exported="false"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <activity android:name=".ReviewActivity" android:label="Nauka" android:exported="false"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
         <service android:name=".LessonJob" android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="true" />
         <activity android:name=".OpenAIActivity" android:label="OpenAI" android:exported="false"
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".PromptActivity" android:label="Prompt" android:exported="false"
             android:windowSoftInputMode="adjustResize" />
-        <activity android:name=".LessonActivity" android:label="Lekcja" android:exported="false" />
-        <activity android:name=".VocabularyActivity" android:label="Vocabulary" android:exported="false" />
+        <activity android:name=".LessonActivity" android:label="Lekcja" android:exported="false"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <activity android:name=".VocabularyActivity" android:label="Vocabulary" android:exported="false"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

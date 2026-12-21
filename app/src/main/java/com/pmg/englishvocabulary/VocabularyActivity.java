@@ -6,6 +6,9 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Paint;
+import android.os.Build;
+import android.view.WindowInsets;
+import android.widget.Toolbar;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteException;
 import android.os.Bundle;
@@ -47,16 +50,32 @@ public class VocabularyActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        getActionBar().setDisplayHomeAsUpEnabled(true);
         if (state != null) {
             column = SortColumn.valueOf(state.getString("column", SortColumn.WORD.name()));
             descending = state.getBoolean("descending");
         }
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
+        if (Build.VERSION.SDK_INT >= 35) {
+            getWindow().setDecorFitsSystemWindows(false);
+            page.setOnApplyWindowInsetsListener((view, insets) -> {
+                android.graphics.Insets bars = insets.getInsets(
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                return insets;
+            });
+        }
+        Toolbar toolbar = new Toolbar(this);
+        page.addView(toolbar, -1, -2);
+        setActionBar(toolbar);
+        getActionBar().setDisplayHomeAsUpEnabled(true);
         generate = new Button(this);
         generate.setText("Generate Lessons");
         generate.setAllCaps(false);
+        generate.setBackgroundTintList(new android.content.res.ColorStateList(
+                new int[][]{{android.R.attr.state_enabled}, {}}, new int[]{0xff00685f, 0xff627876}));
+        generate.setTextColor(0xffffffff);
+        generate.setMinHeight(Math.round(52 * getResources().getDisplayMetrics().density));
         generate.setEnabled(false);
         generate.setOnClickListener(v -> {
             if (active) {
@@ -97,11 +116,11 @@ public class VocabularyActivity extends Activity {
         empty = new TextView(this);
         empty.setGravity(Gravity.CENTER);
         empty.setText("Wczytywanie…");
-        page.addView(empty, -1, -1);
+        page.addView(empty, new LinearLayout.LayoutParams(-1, 0, 1));
         list = new ListView(this);
         list.setEmptyView(empty);
         list.setAdapter(adapter);
-        page.addView(list, -1, -1);
+        page.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(page);
     }
 

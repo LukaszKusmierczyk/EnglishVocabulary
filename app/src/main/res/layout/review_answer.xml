@@ -1,0 +1,25 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:padding="4dp">
+    <TextView android:id="@+id/answer" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:maxLines="4" android:ellipsize="end"
+        android:textAppearance="@android:style/TextAppearance.Material.Notification.Title" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:layout_marginTop="6dp">
+        <TextView android:id="@+id/grade1" android:text="Again" android:gravity="center" android:textColor="#FFFFFF"
+            android:layout_width="0dp" android:layout_weight="1" android:layout_height="48dp"
+            android:layout_margin="1dp" android:background="#A53030" />
+        <TextView android:id="@+id/grade2" android:text="Hard" android:gravity="center" android:textColor="#FFFFFF"
+            android:layout_width="0dp" android:layout_weight="1" android:layout_height="48dp"
+            android:layout_margin="1dp" android:background="#934800" />
+        <TextView android:id="@+id/grade3" android:text="Good" android:gravity="center" android:textColor="#FFFFFF"
+            android:layout_width="0dp" android:layout_weight="1" android:layout_height="48dp"
+            android:layout_margin="1dp" android:background="#00685F" />
+        <TextView android:id="@+id/grade4" android:text="Easy" android:gravity="center" android:textColor="#FFFFFF"
+            android:layout_width="0dp" android:layout_weight="1" android:layout_height="48dp"
+            android:layout_margin="1dp" android:background="#225C96" />
+    </LinearLayout>
+    <TextView android:id="@+id/later" android:layout_width="match_parent"
+        android:layout_height="40dp" android:gravity="center" android:text="Later"
+        android:textAppearance="@android:style/TextAppearance.Material.Notification.Title" />
+</LinearLayout>

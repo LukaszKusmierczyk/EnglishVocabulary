@@ -1,23 +1,17 @@
 package com.pmg.englishvocabulary;
 
-import android.app.Activity;
 import android.database.sqlite.SQLiteException;
 import android.graphics.Typeface;
 import android.os.Bundle;
-import android.view.MenuItem;
-import android.widget.LinearLayout;
+import android.widget.Toast;
 import android.widget.Button;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import org.json.JSONException;
 import org.json.JSONObject;
 
-public class LessonActivity extends Activity {
+public class LessonActivity extends StudyScreen {
     static final String WORD_ID = "word_id";
-    private ScrollView scroll;
-    private LinearLayout page;
-    private int unit;
     private long wordId;
     private Button regenerate;
     private int loadVersion;
@@ -25,14 +19,7 @@ public class LessonActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        getActionBar().setDisplayHomeAsUpEnabled(true);
-        unit = Math.round(4 * getResources().getDisplayMetrics().density);
-        scroll = new ScrollView(this);
-        page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(5 * unit, 4 * unit, 5 * unit, 8 * unit);
-        scroll.addView(page);
-        setContentView(scroll);
+        setup();
         text("Wczytywanie lekcji…", 16, false);
         wordId = getIntent().getLongExtra(WORD_ID, -1);
         restoreY = state == null ? 0 : state.getInt("scroll");
@@ -61,15 +48,61 @@ public class LessonActivity extends Activity {
 
     private void load(int y) {
         int version = ++loadVersion;
-        new Thread(() -> {
+        StudyStore.WORK.execute(() -> {
             try (VocabularyDatabase db = new VocabularyDatabase(getApplicationContext())) {
                 String json = db.getLesson(wordId);
                 JSONObject lesson = json == null ? null : new JSONObject(json);
-                runOnUiThread(() -> { if (version == loadVersion) display(lesson, y); });
+                StudyOptions options = StudyOptions.read(this);
+                StudyStore store = new StudyStore(db,options);
+                StudyStore.Item item = store.forWord(wordId);
+                boolean limit = store.startedToday(System.currentTimeMillis()) >= options.values[0];
+                runOnUiThread(() -> {
+                    if (version != loadVersion || isDestroyed() || isFinishing()) return;
+                    display(lesson, y);
+                    if (lesson != null && item != null) studyControls(item,options,limit);
+                });
             } catch (SQLiteException | JSONException e) {
                 runOnUiThread(() -> { if (version == loadVersion) display(null, 0); });
             }
-        }, "ReadLesson").start();
+        });
+    }
+
+    private void studyControls(StudyStore.Item item, StudyOptions options, boolean limit) {
+        if (item.returns >= options.values[6]) {
+            label("Difficult • Powroty do lekcji: " + item.returns, 20);
+            label("Jeśli potrzebujesz innych przykładów, możesz użyć Regenerate. Dotychczasowe postępy zostaną zachowane.",16);
+            button("Regenerate",regenerate::performClick);
+        }
+        if (!item.lesson()) {
+            label("Nauka rozpoczęta. Fiszki pojawią się w terminie powtórki.",16);
+            return;
+        }
+        if (item.slot == StudyStore.NEW && limit) {
+            label("Dzienny limit nowych słów został osiągnięty.",16);
+            return;
+        }
+        label((item.slot == StudyStore.RELEARN ? "Powtórna nauka. " : "") +
+                "Pierwsza fiszka za " + options.values[3] + " min po rozpoczęciu.",16);
+        Button start = button("Start Learning",() -> startLearning(item));
+        start.setTextSize(18);
+    }
+
+    private void startLearning(StudyStore.Item item) {
+        StudyStore.WORK.execute(() -> {
+            try (VocabularyDatabase helper = new VocabularyDatabase(getApplicationContext())) {
+                StudyStore store = new StudyStore(helper,StudyOptions.read(this));
+                boolean ok = store.act(wordId,item.token(),0,System.currentTimeMillis());
+                if (ok) StudyReminder.clear(this,wordId);
+                StudyReminder.schedule(this);
+                runOnUiThread(() -> {
+                    if (isDestroyed()) return;
+                    Toast.makeText(this,ok ? "Zaplanowano powtórki." : "Sprawdź aktualny stan nauki.",Toast.LENGTH_SHORT).show();
+                    if (ok) finish(); else load(0);
+                });
+            } catch (SQLiteException e) {
+                runOnUiThread(() -> Toast.makeText(this,"Nie udało się rozpocząć nauki.",Toast.LENGTH_LONG).show());
+            }
+        });
     }
 
     private void display(JSONObject lesson, int y) {
@@ -129,9 +162,4 @@ public class LessonActivity extends Activity {
         super.onSaveInstanceState(out);
     }
 
-    @Override public boolean onOptionsItemSelected(MenuItem item) {
-        if (item.getItemId() != android.R.id.home) return super.onOptionsItemSelected(item);
-        finish();
-        return true;
-    }
 }

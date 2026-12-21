@@ -13,6 +13,8 @@ import android.view.Gravity;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.widget.TextView;
+import android.widget.Button;
+import android.widget.LinearLayout;
 import android.widget.Toast;
 
 import java.io.IOException;
@@ -24,6 +26,7 @@ public class MainActivity extends Activity {
     private static final int PROMPT = 3;
     private static final int OPEN_AI = 4;
     private static final int FREQUENCY = 5;
+    private static final int STUDY = 6, LEARNING = 7;
     private TextView message;
     private ImportTask task;
 
@@ -34,11 +37,28 @@ public class MainActivity extends Activity {
         message.setTextSize(22);
         message.setGravity(Gravity.CENTER);
         message.setPadding(48, 48, 48, 48);
-        setContentView(message);
+        LinearLayout home = new LinearLayout(this);
+        home.setGravity(Gravity.CENTER);
+        home.setOrientation(LinearLayout.VERTICAL);
+        int pad = Math.round(24 * getResources().getDisplayMetrics().density);
+        home.setPadding(pad,pad,pad,pad);
+        home.addView(message,-1,-2);
+        Button learn = new Button(this);
+        learn.setAllCaps(false);
+        learn.setText("Learn / Review");
+        learn.setOnClickListener(v -> startActivity(new Intent(this,ReviewActivity.class)));
+        home.addView(learn,-1,-2);
+        Button settings = new Button(this);
+        settings.setAllCaps(false);
+        settings.setText("Learning & Notifications");
+        settings.setOnClickListener(v -> startActivity(new Intent(this,StudySettingsActivity.class)));
+        home.addView(settings,-1,-2);
+        setContentView(home);
         task = (ImportTask) getLastNonConfigurationInstance();
         if (task == null) task = new ImportTask();
         task.activity = this;
         render();
+        StudyReminder.schedule(this);
     }
 
     private void render() {
@@ -56,12 +76,14 @@ public class MainActivity extends Activity {
     }
 
     @Override public boolean onCreateOptionsMenu(Menu menu) {
+        menu.add(Menu.NONE, STUDY, Menu.NONE, "Learn / Review");
         menu.add(Menu.NONE, VOCABULARY, Menu.NONE, "Vocabulary");
         menu.add(Menu.NONE, IMPORT, Menu.NONE, "Import").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
         Menu settings = menu.addSubMenu("Settings");
         settings.add(Menu.NONE, PROMPT, Menu.NONE, "Prompt");
         settings.add(Menu.NONE, OPEN_AI, Menu.NONE, "OpenAI");
         settings.add(Menu.NONE, FREQUENCY, Menu.NONE, "Minimum Score");
+        settings.add(Menu.NONE, LEARNING, Menu.NONE, "Learning & Notifications");
         return true;
     }
 
@@ -73,6 +95,10 @@ public class MainActivity extends Activity {
     }
 
     @Override public boolean onOptionsItemSelected(MenuItem item) {
+        if (item.getItemId() == STUDY || item.getItemId() == LEARNING) {
+            startActivity(new Intent(this, item.getItemId() == STUDY ? ReviewActivity.class : StudySettingsActivity.class));
+            return true;
+        }
         if (item.getItemId() == FREQUENCY) {
             showThreshold();
             return true;
@@ -154,7 +180,7 @@ public class MainActivity extends Activity {
     private static final class ImportTask {
         MainActivity activity;
         boolean running;
-        String status = "Wybierz Import z menu ⋮\ni wskaż plik vocab.db z Kindle.";
+        String status = "Nauka i powtórki\n\nImport i Vocabulary znajdziesz w menu ⋮";
 
         void start(Context context, Uri uri) {
             running = true;

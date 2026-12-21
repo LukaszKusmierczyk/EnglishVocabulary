@@ -41,7 +41,7 @@ final class VocabularyDatabase extends SQLiteOpenHelper {
             "WHERE w.generated = 0 AND w.score >= ? ORDER BY w.id";
 
     VocabularyDatabase(Context context) {
-        super(context, "vocabulary.db", null, 7);
+        super(context, "vocabulary.db", null, 8);
         appContext = context.getApplicationContext();
     }
 
@@ -50,6 +50,7 @@ final class VocabularyDatabase extends SQLiteOpenHelper {
         createVocabularyTables(db);
         createLessonTables(db);
         addScores(db);
+        StudyStore.create(db);
     }
 
     private static void createLessonTables(SQLiteDatabase db) {
@@ -87,6 +88,7 @@ final class VocabularyDatabase extends SQLiteOpenHelper {
         }
         if (oldVersion < 6) createLessonTables(db);
         if (oldVersion < 7) addScores(db);
+        if (oldVersion < 8) StudyStore.create(db);
     }
 
     private WordFrequency frequencies() {
@@ -189,6 +191,8 @@ final class VocabularyDatabase extends SQLiteOpenHelper {
         } finally {
             db.endTransaction();
         }
+        StudyReminder.clear(appContext, wordId);
+        StudyReminder.schedule(appContext);
     }
 
     BatchPayload prepareLessonPrompts(String model) throws IOException, JSONException {
@@ -231,6 +235,7 @@ final class VocabularyDatabase extends SQLiteOpenHelper {
         } finally {
             db.endTransaction();
         }
+        StudyReminder.schedule(appContext);
     }
 
     enum SortColumn { WORD, IMPORTED, GENERATED, SCORE }
