@@ -1,6 +1,5 @@
 package com.pmg.englishvocabulary;
 
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.database.sqlite.SQLiteException;
 import android.content.Context;
@@ -20,7 +19,7 @@ import android.widget.Toast;
 import java.io.IOException;
 import java.io.InputStream;
 
-public class MainActivity extends Activity {
+public class MainActivity extends EnglishActivity {
     private static final int IMPORT = 1;
     private static final int VOCABULARY = 2;
     private static final int PROMPT = 3;
@@ -128,27 +127,27 @@ public class MainActivity extends Activity {
                 int[] counts = db.pendingCounts();
                 String[] choices = new String[10];
                 for (int i = 1; i <= 10; i++) {
-                    choices[i - 1] = i + "/10   •   do wysłania: " + counts[i] + " z " + counts[1];
+                    choices[i - 1] = i + "/10   •   Eligible: " + counts[i] + " of " + counts[1];
                 }
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    AlertDialog picker = new AlertDialog.Builder(this).setTitle("Minimalna ocena słowa")
+                    AlertDialog picker = new AlertDialog.Builder(this).setTitle("Minimum word score")
                             .setSingleChoiceItems(choices, current - 1, null)
-                            .setNegativeButton("Anuluj", null)
-                            .setNeutralButton("O skali", null)
+                            .setNegativeButton("Cancel", null)
+                            .setNeutralButton("About scores", null)
                             .setPositiveButton("Save", (dialog, which) -> {
                                 int minimum = ((AlertDialog) dialog).getListView().getCheckedItemPosition() + 1;
                                 saveThreshold(minimum);
                             }).show();
                     picker.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v ->
-                            new AlertDialog.Builder(this).setTitle("Częstość w dialogach • USA")
-                                    .setMessage("Ocena wynika z liczby wystąpień słowa na milion słów w napisach filmowych i telewizyjnych SUBTLEX-US (Brysbaert i New, 2009). To przybliżenie, które nie rozróżnia znaczeń ani najnowszych zmian języka.\n\n" +
-                                            "1 – poniżej 0,1\n2 – od 0,1\n3 – od 0,3\n4 – od 1\n5 – od 3\n6 – od 10\n7 – od 30\n8 – od 100\n9 – od 300\n10 – od 1000\n\n" +
-                                            "1* oznacza brak słowa w bazie. Próg 1 włącza wszystkie słowa. Zmiana progu dotyczy kolejnych wysyłek i zachowuje istniejące lekcje.")
+                            new AlertDialog.Builder(this).setTitle("Word frequency in US dialogue")
+                                    .setMessage("Scores are based on occurrences per million words in SUBTLEX-US film and TV subtitles (Brysbaert and New, 2009). They do not distinguish between meanings or reflect recent changes in usage.\n\n" +
+                                            "1 – below 0.1\n2 – at least 0.1\n3 – at least 0.3\n4 – at least 1\n5 – at least 3\n6 – at least 10\n7 – at least 30\n8 – at least 100\n9 – at least 300\n10 – at least 1,000\n\n" +
+                                            "1* means the word was not found. A minimum score of 1 includes all words. Changes apply to future batches and preserve existing lessons.")
                                     .setPositiveButton("OK", null).show());
                 });
             } catch (SQLiteException e) {
-                thresholdMessage("Nie udało się odczytać progu.");
+                thresholdMessage("Could not load the minimum score.");
             }
         }, "ReadThreshold").start();
     }
@@ -157,9 +156,9 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try (VocabularyDatabase db = new VocabularyDatabase(getApplicationContext())) {
                 db.saveThreshold(minimum);
-                thresholdMessage("Zapisano próg: " + minimum + "/10.");
+                thresholdMessage("Minimum score saved: " + minimum + "/10.");
             } catch (SQLiteException e) {
-                thresholdMessage("Nie udało się zapisać progu.");
+                thresholdMessage("Could not save the minimum score.");
             }
         }, "SaveThreshold").start();
     }
@@ -180,11 +179,11 @@ public class MainActivity extends Activity {
     private static final class ImportTask {
         MainActivity activity;
         boolean running;
-        String status = "Nauka i powtórki\n\nImport i Vocabulary znajdziesz w menu ⋮";
+        String status = "Learn and review\n\nOpen the ⋮ menu to import words or browse Vocabulary.";
 
         void start(Context context, Uri uri) {
             running = true;
-            status = "Importowanie słów…";
+            status = "Importing words…";
             new Thread(() -> {
                 String result = read(context, uri);
                 new Handler(Looper.getMainLooper()).post(() -> {
@@ -199,9 +198,9 @@ public class MainActivity extends Activity {
             try (InputStream input = context.getContentResolver().openInputStream(uri);
                  VocabularyDatabase db = new VocabularyDatabase(context)) {
                 int count = db.importKindle(context.getCacheDir(), input);
-                return "Zaimportowano nowych słów: " + count;
+                return "New words imported: " + count;
             } catch (IOException | RuntimeException e) {
-                return "Nie udało się zaimportować słów. Sprawdź plik vocab.db z Kindle i spróbuj ponownie.";
+                return "Could not import words. Check your Kindle vocab.db file and try again.";
             }
         }
     }

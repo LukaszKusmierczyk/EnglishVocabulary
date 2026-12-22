@@ -20,7 +20,7 @@ public class LessonActivity extends StudyScreen {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         setup();
-        text("Wczytywanie lekcji…", 16, false);
+        text("Loading lesson…", 16, false);
         wordId = getIntent().getLongExtra(WORD_ID, -1);
         restoreY = state == null ? 0 : state.getInt("scroll");
     }
@@ -74,20 +74,20 @@ public class LessonActivity extends StudyScreen {
 
     private void studyControls(StudyStore.Item item, StudyOptions options, boolean limit) {
         if (item.returns >= options.values[6]) {
-            label("Difficult • Powroty do lekcji: " + item.returns, 20);
-            label("Jeśli potrzebujesz innych przykładów, możesz użyć Regenerate. Dotychczasowe postępy zostaną zachowane.",16);
+            label("Difficult • Times relearned: " + item.returns, 20);
+            label("For different examples, tap Regenerate. Your progress will be preserved.",16);
             button("Regenerate",regenerate::performClick);
         }
         if (!item.lesson()) {
-            label("Nauka rozpoczęta. Fiszki pojawią się w terminie powtórki.",16);
+            label("Learning started. Flashcards will appear when they are due.",16);
             return;
         }
         if (item.slot == StudyStore.NEW && limit) {
-            label("Dzienny limit nowych słów został osiągnięty.",16);
+            label("You've reached your daily limit for new words.",16);
             return;
         }
-        label((item.slot == StudyStore.RELEARN ? "Powtórna nauka. " : "") +
-                "Pierwsza fiszka za " + options.values[3] + " min po rozpoczęciu.",16);
+        label((item.slot == StudyStore.RELEARN ? "Relearning. " : "") +
+                "Your first flashcard is due " + options.values[3] + " min after you start.",16);
         Button start = button("Start Learning",() -> startLearning(item));
         start.setTextSize(18);
     }
@@ -101,11 +101,11 @@ public class LessonActivity extends StudyScreen {
                 StudyReminder.schedule(this);
                 runOnUiThread(() -> {
                     if (isDestroyed()) return;
-                    Toast.makeText(this,ok ? "Zaplanowano powtórki." : "Sprawdź aktualny stan nauki.",Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this,ok ? "Reviews scheduled." : "Check your learning progress.",Toast.LENGTH_SHORT).show();
                     if (ok) finish(); else load(0);
                 });
             } catch (SQLiteException e) {
-                runOnUiThread(() -> Toast.makeText(this,"Nie udało się rozpocząć nauki.",Toast.LENGTH_LONG).show());
+                runOnUiThread(() -> Toast.makeText(this,"Could not start learning.",Toast.LENGTH_LONG).show());
             }
         });
     }
@@ -114,7 +114,7 @@ public class LessonActivity extends StudyScreen {
         if (isFinishing() || isDestroyed()) return;
         page.removeAllViews();
         if (lesson == null) {
-            text("Nie można odczytać zapisanej lekcji. Wróć do Vocabulary i spróbuj ponownie.", 17, false);
+            text("Could not load the saved lesson. Return to Vocabulary and try again.", 17, false);
             return;
         }
         String word = lesson.optString("word");
@@ -124,24 +124,24 @@ public class LessonActivity extends StudyScreen {
         regenerate.setAllCaps(false);
         regenerate.setOnClickListener(v -> SingleLesson.confirm(this, wordId, word, true));
         if (!preview) page.addView(regenerate, -1, -2);
-        else label("Podgląd testowy • bez zapisu postępów",16);
+        else label("Test preview • Progress will not be saved",16);
         updateButton();
         text(word, 32, true);
         text(LessonText.format(lesson.opt("partOfSpeech")) + "  •  " +
                 LessonText.format(lesson.opt("cefrLevel")), 16, false);
-        if (!word.equals(lesson.optString("lemma"))) section("Forma podstawowa", lesson.opt("lemma"));
-        section("Wymowa IPA", lesson.opt("ipa"));
-        section("Jak wymówić", lesson.opt("pronunciation"));
-        section("Znaczenia", lesson.opt("meanings"));
-        section("Znaczenie w kontekście", lesson.opt("contextExplanation"));
-        section("Przykłady", lesson.opt("examples"));
-        section("Kolokacje", lesson.opt("collocations"));
-        section("Synonimy", lesson.opt("synonyms"));
-        section("Antonimy", lesson.opt("antonyms"));
-        section("Słowa pokrewne", lesson.opt("relatedWords"));
-        section("Skojarzenie", lesson.opt("mnemonic"));
-        section("Fiszki", lesson.opt("flashcards"));
-        section("Ćwiczenia", lesson.opt("exercises"));
+        if (!word.equals(lesson.optString("lemma"))) section("Base form", lesson.opt("lemma"));
+        section("IPA pronunciation", lesson.opt("ipa"));
+        section("How to pronounce it", lesson.opt("pronunciation"));
+        section("Meanings", lesson.opt("meanings"));
+        section("Meaning in context", lesson.opt("contextExplanation"));
+        section("Examples", lesson.opt("examples"));
+        section("Collocations", lesson.opt("collocations"));
+        section("Synonyms", lesson.opt("synonyms"));
+        section("Antonyms", lesson.opt("antonyms"));
+        section("Related words", lesson.opt("relatedWords"));
+        section("Memory aid", lesson.opt("mnemonic"));
+        section("Flashcards", lesson.opt("flashcards"));
+        section("Exercises", lesson.opt("exercises"));
         scroll.post(() -> scroll.scrollTo(0, y));
     }
 

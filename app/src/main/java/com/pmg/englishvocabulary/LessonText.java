@@ -40,15 +40,15 @@ final class LessonText {
             case "en": case "english": case "sentence": case "sentenceen":
             case "phrase": case "collocation": case "example": case "text": return "";
             case "pl": case "polish": case "translation": case "translationpl":
-            case "meaningpl": case "sentencepl": return "PL";
-            case "definition": case "definitionen": case "englishdefinition": return "Definicja";
-            case "question": case "front": case "prompt": return "Pytanie";
-            case "answer": case "back": case "correctanswer": return "Odpowiedź";
-            case "type": return "Typ";
-            case "hint": return "Wskazówka";
-            case "options": return "Opcje";
-            case "explanation": return "Wyjaśnienie";
-            case "instruction": return "Polecenie";
+            case "meaningpl": case "sentencepl": return "Translation";
+            case "definition": case "definitionen": case "englishdefinition": return "Definition";
+            case "question": case "front": case "prompt": return "Question";
+            case "answer": case "back": case "correctanswer": return "Answer";
+            case "type": return "Type";
+            case "hint": return "Hint";
+            case "options": return "Options";
+            case "explanation": return "Explanation";
+            case "instruction": return "Instructions";
             default: return key.replace('_', ' ').replaceAll("([a-z])([A-Z])", "$1 $2");
         }
     }

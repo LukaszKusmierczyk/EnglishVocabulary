@@ -1,6 +1,5 @@
 package com.pmg.englishvocabulary;
 
-import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.database.sqlite.SQLiteException;
@@ -17,7 +16,7 @@ import java.io.IOException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public class PromptActivity extends Activity {
+public class PromptActivity extends EnglishActivity {
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
     private EditText editor;
     private Button paste;
@@ -34,13 +33,13 @@ public class PromptActivity extends Activity {
         page.setPadding(pad, pad, pad, pad);
 
         paste = new Button(this);
-        paste.setText("Wklej ze schowka");
+        paste.setText("Paste from Clipboard");
         paste.setAllCaps(false);
         paste.setOnClickListener(v -> pasteFromClipboard());
         page.addView(paste, -1, -2);
 
         editor = new EditText(this);
-        editor.setHint("Wklej tutaj prompt do generowania lekcji…");
+        editor.setHint("Paste your lesson prompt here…");
         editor.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         editor.setGravity(Gravity.TOP | Gravity.START);
         page.addView(editor, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -72,7 +71,7 @@ public class PromptActivity extends Activity {
         CharSequence text = clip == null || clip.getItemCount() == 0
                 ? null : clip.getItemAt(0).getText();
         if (text == null || text.length() == 0) {
-            notifyUser("Schowek nie zawiera tekstu.");
+            notifyUser("The clipboard contains no text.");
             return;
         }
         editor.requestFocus();
@@ -99,10 +98,10 @@ public class PromptActivity extends Activity {
                     });
                 } else {
                     db.savePrompt(value);
-                    notifyUser("Zapisano prompt.");
+                    notifyUser("Prompt saved.");
                 }
             } catch (SQLiteException | IOException e) {
-                notifyUser(value == null ? "Nie udało się odczytać prompta." : "Nie udało się zapisać prompta.");
+                notifyUser(value == null ? "Could not load the prompt." : "Could not save the prompt.");
             } finally {
                 runOnUiThread(() -> {
                     if (isDestroyed()) return;

@@ -30,16 +30,16 @@ final class SingleLesson {
     static void confirm(Activity screen, long id, String word, boolean regenerate) {
         new AlertDialog.Builder(screen)
                 .setTitle((regenerate ? "Regenerate" : "Generate") + " • " + word)
-                .setMessage("Wysłać prompt i tylko to słowo z kontekstem do OpenAI? To płatne zapytanie Responses API, niezależne od progu Score."
-                        + (regenerate ? "\n\nPoprzednia lekcja zostanie zastąpiona po sprawdzeniu nowej." : ""))
-                .setNegativeButton("Anuluj", null)
-                .setPositiveButton("Generuj", (dialog, which) -> start(screen.getApplicationContext(), id, regenerate))
+                .setMessage("Send the prompt and only this word with its context to OpenAI? This is a paid Responses API request, regardless of the minimum score."
+                        + (regenerate ? "\n\nYour current lesson will be replaced only after the new lesson passes validation." : ""))
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Generate", (dialog, which) -> start(screen.getApplicationContext(), id, regenerate))
                 .show();
     }
 
     private static void start(Context app, long id, boolean regenerate) {
         if (running() || LessonJob.running()) {
-            Toast.makeText(app, "Trwa inne zapytanie. Spróbuj za chwilę.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(app, "Another request is in progress. Try again shortly.", Toast.LENGTH_SHORT).show();
             return;
         }
         current = id;
@@ -56,31 +56,31 @@ final class SingleLesson {
 
     private static String generate(Context app, long id, boolean regenerate) {
         try (VocabularyDatabase db = new VocabularyDatabase(app)) {
-            if (db.batchWordIds().contains(id)) return "Słowo już czeka na wynik Batch API.";
+            if (db.batchWordIds().contains(id)) return "This word is already in a pending batch.";
             JSONObject word = db.singleWord(id, regenerate);
-            if (word == null) return "Stan słowa się zmienił. Otwórz ponownie Vocabulary.";
+            if (word == null) return "The word status has changed. Reopen Vocabulary.";
             String[] config = new OpenAISettings(app).read();
-            if (config == null) return "Zapisz klucz API i model w Settings → OpenAI.";
+            if (config == null) return "Save your API key and model in Settings → OpenAI.";
             JSONObject body = db.payload(config[0]).body(new JSONArray().put(word));
             JSONObject response = new BatchApi(config[1]).respond(body);
             String lesson = BatchPayload.Results.single(response, word);
-            if (lesson == null) return "Niepełna lub niedopasowana lekcja. Nie zapisano zmian.";
+            if (lesson == null) return "The lesson was incomplete or did not match the word. No changes were saved.";
             db.saveSingle(id, lesson, response.getString("id"));
             return null;
         } catch (BatchApi.HttpError e) {
-            if (e.code == 401 || e.code == 403) return "Sprawdź klucz i dostęp do Responses API.";
-            if (e.code == 429) return "Przekroczono limit OpenAI. Sprawdź limity konta.";
-            return "OpenAI HTTP " + e.code + ". Sprawdź model i ustawienia.";
+            if (e.code == 401 || e.code == 403) return "Check your API key and access to the Responses API.";
+            if (e.code == 429) return "OpenAI limit reached. Check your account limits.";
+            return "OpenAI HTTP " + e.code + ". Check the model and settings.";
         } catch (GeneralSecurityException e) {
-            return "Nie można odczytać klucza. Sprawdź Settings → OpenAI.";
+            return "Could not read the API key. Check Settings → OpenAI.";
         } catch (IOException e) {
-            return "Błąd połączenia lub odczytu. Nie zapisano lekcji.";
+            return "Connection or read error. The lesson was not saved.";
         } catch (JSONException e) {
-            return "Nieprawidłowa odpowiedź. Nie zapisano zmian.";
+            return "Invalid response. No changes were saved.";
         } catch (IllegalArgumentException e) {
-            return "Dodaj {{words_json}} w Settings → Prompt.";
+            return "Add {{words_json}} in Settings → Prompt.";
         } catch (SQLiteException e) {
-            return "Błąd bazy danych. Nie zapisano zmian.";
+            return "Database error. No changes were saved.";
         }
     }
 }

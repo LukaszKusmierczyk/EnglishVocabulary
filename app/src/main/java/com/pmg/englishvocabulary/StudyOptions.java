@@ -6,9 +6,9 @@ import java.util.Calendar;
 
 final class StudyOptions {
     static final String[] NAMES = {"daily","retention","failures","first","retry","relearn","difficult","gap"};
-    static final String[] LABELS = {"Nowe słowa dziennie", "Docelowa retencja (%)", "Kolejne Again do powrotu do lekcji",
-            "Pierwsza powtórka (min)", "Ponowna próba po Again (min)", "Powrót do lekcji (min)",
-            "Powroty do oznaczenia Difficult", "Odstęp powiadomień i Later (min)"};
+    static final String[] LABELS = {"New words per day", "Desired retention (%)", "Consecutive Again ratings before relearning",
+            "First review after starting (min)", "Retry after Again (min)", "Delay before relearning (min)",
+            "Relearning sessions before marking a word Difficult", "Notification interval and snooze time (min)"};
     static final int[] DEFAULTS = {5,90,2,10,10,60,3,30};
     static final int[] MAX = {100,99,10,1440,1440,10080,100,1440};
     static final int[] MIN = {0,70,1,1,1,1,1,1};

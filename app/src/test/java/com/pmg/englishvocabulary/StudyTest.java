@@ -61,7 +61,7 @@ public class StudyTest {
 
     @Test public void cardsSupportOldAndNewFormats() throws Exception {
         JSONObject lesson=new JSONObject().put("word","ship")
-                .put("meanings",new JSONArray().put(new JSONObject().put("pl","statek")))
+                .put("meanings",new JSONArray().put(new JSONObject().put("pl","statek").put("definition","a large boat")))
                 .put("examples",new JSONArray().put(new JSONObject().put("en","A ship.")))
                 .put("flashcards",new JSONArray().put(new JSONObject().put("question","ship?").put("answer","statek"))
                         .put(new JSONObject().put("front","statek?").put("back","ship")));
@@ -69,7 +69,7 @@ public class StudyTest {
         assertEquals("ship",Flashcard.from(lesson,1).answer);
         assertEquals("A ____.",Flashcard.from(lesson,2).question);
         lesson.remove("flashcards");
-        assertEquals("statek",Flashcard.from(lesson,0).answer);
-        assertTrue(Flashcard.from(lesson,1).question.contains("statek"));
+        assertEquals("a large boat",Flashcard.from(lesson,0).answer);
+        assertTrue(Flashcard.from(lesson,1).question.contains("a large boat"));
     }
 }

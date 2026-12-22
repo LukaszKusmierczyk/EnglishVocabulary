@@ -1,6 +1,5 @@
 package com.pmg.englishvocabulary;
 
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.os.Build;
 import android.os.Bundle;
@@ -15,9 +14,9 @@ import java.security.GeneralSecurityException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public class OpenAIActivity extends Activity {
+public class OpenAIActivity extends EnglishActivity {
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
-    private static final String[] MODELS = {"gpt-5.4-mini", "gpt-5.4", "Inny model…"};
+    private static final String[] MODELS = {"gpt-5.4-mini", "gpt-5.4", "Other model…"};
     private enum Action { LOAD, SAVE, TEST, CLEAR }
     private OpenAISettings settings;
     private LinearLayout page;
@@ -40,7 +39,7 @@ public class OpenAIActivity extends Activity {
         scroll.addView(page);
         setContentView(scroll);
 
-        label("Klucz API");
+        label("API key");
         token = new EditText(this);
         token.setSingleLine(true);
         token.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -54,7 +53,7 @@ public class OpenAIActivity extends Activity {
         page.addView(models);
         custom = new EditText(this);
         custom.setSingleLine(true);
-        custom.setHint("Identyfikator modelu");
+        custom.setHint("Model ID");
         custom.setVisibility(View.GONE);
         page.addView(custom);
         models.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
@@ -63,15 +62,15 @@ public class OpenAIActivity extends Activity {
                 custom.setVisibility(pos == MODELS.length - 1 ? View.VISIBLE : View.GONE);
             }
         });
-        label("Test sprawdza dostęp do modelu bez generowania lekcji. Zmiany zapiszesz przyciskiem Save.");
+        label("Test access to the model without generating a lesson. Tap Save to keep your changes.");
         button("Test Connection", v -> run(Action.TEST));
         button("Save", v -> run(Action.SAVE));
         status = label("");
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        clear = button("Usuń zapisane ustawienia OpenAI", v -> new AlertDialog.Builder(this)
-                .setMessage("Usunąć klucz API i wybór modelu z telefonu?")
-                .setNegativeButton("Anuluj", null)
-                .setPositiveButton("Usuń", (dialog, which) -> run(Action.CLEAR)).show());
+        clear = button("Remove saved OpenAI settings", v -> new AlertDialog.Builder(this)
+                .setMessage("Remove the API key and model selection from this phone?")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Remove", (dialog, which) -> run(Action.CLEAR)).show());
         run(Action.LOAD);
     }
 
@@ -99,16 +98,16 @@ public class OpenAIActivity extends Activity {
         String input = token.getText().toString().trim();
         if (action == Action.TEST || action == Action.SAVE) {
             if (!OpenAIConnection.validModel(model)) {
-                status.setText("Podaj poprawny identyfikator modelu.");
+                status.setText("Enter a valid model ID.");
                 return;
             }
             if (!(saved && input.isEmpty()) && !input.matches("[!-~]+")) {
-                status.setText("Wklej klucz API bez spacji i podziałów wiersza.");
+                status.setText("Paste your API key without spaces or line breaks.");
                 return;
             }
         }
         enable(false);
-        status.setText(action == Action.TEST ? "Łączenie z OpenAI…" : "Proszę czekać…");
+        status.setText(action == Action.TEST ? "Connecting to OpenAI…" : "Please wait…");
         WORKER.execute(() -> {
             try {
                 if (action == Action.LOAD || action == Action.CLEAR) {
@@ -125,13 +124,13 @@ public class OpenAIActivity extends Activity {
                 }
                 if (action == Action.SAVE) {
                     settings.save(model, key);
-                    runOnUiThread(() -> display(model, "Zapisano ustawienia OpenAI na telefonie."));
+                    runOnUiThread(() -> display(model, "OpenAI settings saved on this phone."));
                 } else {
                     String result = OpenAIConnection.test(model, key);
                     runOnUiThread(() -> status.setText(result));
                 }
             } catch (IOException | GeneralSecurityException | RuntimeException e) {
-                runOnUiThread(() -> status.setText("Operacja nie powiodła się. Sprawdź ustawienia i spróbuj ponownie."));
+                runOnUiThread(() -> status.setText("Could not complete the operation. Check your settings and try again."));
             } finally {
                 runOnUiThread(() -> enable(true));
             }
@@ -141,7 +140,7 @@ public class OpenAIActivity extends Activity {
     private void display(String model, String message) {
         saved = model != null;
         token.setText("");
-        token.setHint(saved ? "Klucz zapisany • wklej, aby zmienić" : "Wklej klucz API");
+        token.setHint(saved ? "Key saved • Paste to replace" : "Paste your API key");
         clear.setVisibility(saved ? View.VISIBLE : View.GONE);
         int index = 0;
         while (saved && index < MODELS.length - 1 && !MODELS[index].equals(model)) index++;

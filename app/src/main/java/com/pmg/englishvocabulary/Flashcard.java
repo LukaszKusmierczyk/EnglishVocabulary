@@ -19,9 +19,9 @@ final class Flashcard {
     static String meaning(JSONObject lesson) {
         JSONArray meanings = lesson.optJSONArray("meanings");
         Object first = meanings == null ? null : meanings.opt(0);
-        String pl = field(meanings == null ? null : meanings.optJSONObject(0),
-                "pl","polish","meaningPL","meaningPl","polishMeaning","translation","translationPL");
-        return pl.isEmpty() ? LessonText.format(first) : pl;
+        String definition = field(meanings == null ? null : meanings.optJSONObject(0),
+                "definition", "definitionEn", "definitionEN", "englishDefinition", "en", "english", "meaning");
+        return definition.isEmpty() ? LessonText.format(first) : definition;
     }
 
     static Flashcard from(JSONObject lesson, int index) {
@@ -41,9 +41,9 @@ final class Flashcard {
                 if (examples.opt(i) instanceof String) sentence = examples.optString(i);
                 if (pattern.matcher(sentence).find()) return new Flashcard(pattern.matcher(sentence).replaceAll("____"), word);
             }
-            return new Flashcard("Ułóż zdanie ze słowem „" + word + "”.",
+            return new Flashcard("Make a sentence with “" + word + "”.",
                     examples == null ? translation : LessonText.format(examples.opt(0)));
         }
-        return new Flashcard("Jak powiesz po angielsku?\n" + translation, word);
+        return new Flashcard("Which word matches this definition?\n" + translation, word);
     }
 }

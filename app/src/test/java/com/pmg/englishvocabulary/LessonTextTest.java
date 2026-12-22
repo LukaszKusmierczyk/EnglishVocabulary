@@ -13,11 +13,11 @@ public class LessonTextTest {
                         new JSONArray().put("ship").put("boat")).put("answer", "boat"))
                 .put(new JSONObject().put("en", "A ship.").put("pl", "Statek."));
         String text = LessonText.format(content);
-        assertTrue(text.contains("Pytanie  ship"));
-        assertTrue(text.contains("Odpowiedź  statek"));
-        assertTrue(text.contains("Odpowiedź  boat"));
+        assertTrue(text.contains("Question  ship"));
+        assertTrue(text.contains("Answer  statek"));
+        assertTrue(text.contains("Answer  boat"));
         assertTrue(text.contains("A ship."));
-        assertTrue(text.contains("PL  Statek."));
+        assertTrue(text.contains("Translation  Statek."));
         assertFalse(text.contains("{"));
     }
 

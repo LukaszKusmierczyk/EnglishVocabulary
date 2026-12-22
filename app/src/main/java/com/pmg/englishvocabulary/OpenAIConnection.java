@@ -11,7 +11,7 @@ final class OpenAIConnection {
     }
 
     static String test(String model, String token) {
-        if (!validModel(model)) return "Nieprawidłowy identyfikator modelu.";
+        if (!validModel(model)) return "Invalid model ID.";
         HttpsURLConnection connection = null;
         try {
             URL url = new URL("https://api.openai.com/v1/models/" + model);
@@ -23,9 +23,9 @@ final class OpenAIConnection {
             connection.setRequestProperty("Authorization", "Bearer " + token);
             return result(connection.getResponseCode(), model);
         } catch (SocketTimeoutException e) {
-            return "Upłynął czas oczekiwania. Spróbuj ponownie.";
+            return "The connection timed out. Try again.";
         } catch (IOException e) {
-            return "Nie udało się połączyć z OpenAI. Sprawdź połączenie z internetem.";
+            return "Could not reach OpenAI. Check your internet connection.";
         } finally {
             if (connection != null) connection.disconnect();
         }
@@ -33,12 +33,12 @@ final class OpenAIConnection {
 
     static String result(int code, String model) {
         switch (code) {
-            case 200: return "Połączono z OpenAI. Dostępny model: " + model;
-            case 401: return "OpenAI odrzuciło klucz API. Sprawdź go lub podaj nowy.";
-            case 403: return "Brak dostępu. Sprawdź uprawnienia klucza do odczytu modeli.";
-            case 404: return "Model nie istnieje lub jest niedostępny dla tego klucza.";
-            case 429: return "Przekroczono limit. Sprawdź limity konta lub spróbuj później.";
-            default: return "Test nie powiódł się (HTTP " + code + ").";
+            case 200: return "Connected to OpenAI. Available model: " + model;
+            case 401: return "OpenAI rejected the API key. Check it or enter a new one.";
+            case 403: return "Access denied. Check the key’s permission to read models.";
+            case 404: return "This model does not exist or is unavailable for this key.";
+            case 429: return "Limit reached. Check your account limits or try again later.";
+            default: return "Connection test failed (HTTP " + code + ").";
         }
     }
 }

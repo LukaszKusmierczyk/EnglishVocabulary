@@ -22,9 +22,9 @@ public class StudySettingsActivity extends StudyScreen {
         super.onCreate(state);
         setup();
         options = StudyOptions.read(this);
-        label("Powiadomienia",22);
+        label("Notifications",22);
         reminders = new Switch(this);
-        reminders.setText("Lekcje i fiszki");
+        reminders.setText("Lessons and flashcards");
         reminders.setChecked(options.enabled);
         reminders.setMinHeight(unit * 12);
         reminders.setId(100);
@@ -32,11 +32,11 @@ public class StudySettingsActivity extends StudyScreen {
         permission = label("",15);
         button("Test Notification", () -> new AlertDialog.Builder(this)
                 .setTitle("Test Notification")
-                .setItems(new String[]{"Nowe słowo • lekcja", "Powtórka • fiszka"},
+                .setItems(new String[]{"New word • Lesson", "Review • Flashcard"},
                         (dialog, index) -> test(index == 1))
-                .setNegativeButton("Anuluj",null).show());
-        label("Test działa od razu, także poza godzinami nauki. Nie zmienia postępów.",15);
-        button("Ustawienia powiadomień Androida", () -> {
+                .setNegativeButton("Cancel",null).show());
+        label("Tests run immediately, even outside study hours. They do not affect your progress.",15);
+        button("Android notification settings", () -> {
             Intent i = Build.VERSION.SDK_INT >= 26
                     ? new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName())
                     : new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName()));
@@ -49,14 +49,14 @@ public class StudySettingsActivity extends StudyScreen {
         start = button("", () -> pick(true));
         end = button("", () -> pick(false));
         times();
-        label("Android może opóźniać przypomnienia. Later odkłada słowo bez oceny.",15);
+        label("Android may delay reminders. Tap Later to snooze without rating the card.",15);
         input(7);
-        label("Nauka i FSRS",22);
-        label("Najpierw zaległe fiszki, potem nowe lekcje według Score. Zero nowych słów wstrzymuje ich wprowadzanie.",15);
+        label("Learning and FSRS",22);
+        label("Due cards come first, followed by new lessons in order of score. Set the daily limit to zero to pause new words.",15);
         for (int i=0;i<7;i++) input(i);
-        label("Po kolejnych Again wrócisz do pełnej lekcji. Hard, Good i Easy zerują licznik błędów. Zmiany terminów dotyczą następnych ocen.",15);
+        label("Consecutive Again ratings bring back the full lesson. Hard, Good, and Easy reset the error count. Schedule changes apply to future ratings.",15);
         button("Save",this::save);
-        button("Przywróć wartości domyślne", () -> {
+        button("Restore defaults", () -> {
             options = new StudyOptions();
             for (int i=0;i<fields.length;i++) fields[i].setText(String.valueOf(options.values[i]));
             reminders.setChecked(false);
@@ -83,8 +83,8 @@ public class StudySettingsActivity extends StudyScreen {
     }
 
     private void times() {
-        start.setText(String.format(Locale.ROOT,"Od %02d:%02d",options.start/60,options.start%60));
-        end.setText(String.format(Locale.ROOT,"Do %02d:%02d",options.end/60,options.end%60));
+        start.setText(String.format(Locale.ROOT,"From %02d:%02d",options.start/60,options.start%60));
+        end.setText(String.format(Locale.ROOT,"Until %02d:%02d",options.end/60,options.end%60));
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -95,8 +95,8 @@ public class StudySettingsActivity extends StudyScreen {
 
     @Override protected void onResume() {
         super.onResume();
-        permission.setText(StudyReminder.allowed(this) ? "Android zezwala na powiadomienia." :
-                "Brak zgody Androida. Włącz przypomnienia i wybierz Save lub zmień uprawnienia systemowe.");
+        permission.setText(StudyReminder.allowed(this) ? "Notifications are allowed." :
+                "Notifications are blocked. Turn on reminders and tap Save, or change Android permissions.");
         if (StudyOptions.read(this).enabled) StudyReminder.schedule(this);
     }
 
@@ -111,7 +111,7 @@ public class StudySettingsActivity extends StudyScreen {
 
     private void save() {
         if (options.start == options.end) {
-            Toast.makeText(this,"Wybierz różne godziny rozpoczęcia i zakończenia.",Toast.LENGTH_LONG).show();
+            Toast.makeText(this,"Choose different start and end times.",Toast.LENGTH_LONG).show();
             return;
         }
         for (int i=0;i<fields.length;i++) {
@@ -119,7 +119,7 @@ public class StudySettingsActivity extends StudyScreen {
             try { value = Integer.parseInt(fields[i].getText().toString()); }
             catch (NumberFormatException e) { value=-1; }
             if (value<StudyOptions.MIN[i] || value>StudyOptions.MAX[i]) {
-                fields[i].setError("Zakres: "+StudyOptions.MIN[i]+"–"+StudyOptions.MAX[i]);
+                fields[i].setError("Range: "+StudyOptions.MIN[i]+"–"+StudyOptions.MAX[i]);
                 fields[i].requestFocus();
                 return;
             }
@@ -143,7 +143,7 @@ public class StudySettingsActivity extends StudyScreen {
     private void saved() {
         StudyReminder.applySettings(this);
         boolean blocked = options.enabled && !StudyReminder.allowed(this);
-        Toast.makeText(this,blocked ? "Zapisano. Zezwól na powiadomienia w Androidzie." : "Zapisano ustawienia nauki.",
+        Toast.makeText(this,blocked ? "Saved. Allow notifications in Android settings." : "Learning settings saved.",
                 Toast.LENGTH_LONG).show();
         if (!blocked) finish();
     }

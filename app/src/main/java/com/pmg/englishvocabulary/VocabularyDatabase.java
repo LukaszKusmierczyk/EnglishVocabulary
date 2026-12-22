@@ -41,7 +41,7 @@ final class VocabularyDatabase extends SQLiteOpenHelper {
             "WHERE w.generated = 0 AND w.score >= ? ORDER BY w.id";
 
     VocabularyDatabase(Context context) {
-        super(context, "vocabulary.db", null, 8);
+        super(context, "vocabulary.db", null, 9);
         appContext = context.getApplicationContext();
     }
 
@@ -89,6 +89,35 @@ final class VocabularyDatabase extends SQLiteOpenHelper {
         if (oldVersion < 6) createLessonTables(db);
         if (oldVersion < 7) addScores(db);
         if (oldVersion < 8) StudyStore.create(db);
+        if (oldVersion < 9) translateJobStatus(db);
+    }
+
+    // Older builds stored rendered messages. Keep counts and batch IDs on upgrade.
+    private static void translateJobStatus(SQLiteDatabase db) {
+        String status;
+        try (Cursor row = db.rawQuery("SELECT status FROM lesson_job", null)) {
+            if (!row.moveToFirst() || row.getString(0).isEmpty()) return;
+            status = row.getString(0);
+        }
+        status = status.replace("Sprawdź klucz i uprawnienia Files oraz Batches.", "Check your API key and access to Files and Batches.");
+        status = status.replace("Sprawdź projekt, limity i dostęp do modelu.", "Check your project, usage limits, and model access.");
+        status = status.replace("Nie można odczytać klucza. Sprawdź Settings → OpenAI.", "Could not read the API key. Check Settings → OpenAI.");
+        status = status.replace("Błąd połączenia lub odczytu danych. Spróbuj ponownie.", "Could not connect or read the data. Try again.");
+        status = status.replace("Nieprawidłowa odpowiedź OpenAI. Spróbuj ponownie.", "Invalid response from OpenAI. Try again.");
+        status = status.replace("Dodaj {{words_json}} w Settings → Prompt.", "Add {{words_json}} in Settings → Prompt.");
+        status = status.replace("Zapisz klucz API i model w Settings → OpenAI.", "Save your API key and model in Settings → OpenAI.");
+        status = status.replace("Nie ma słów do wygenerowania.", "No words are eligible for generation.");
+        status = status.replace("Przesłano plik. Sprawdzam utworzenie zadania…", "File uploaded. Checking batch submission…");
+        status = status.replace("Odrzucono zadanie.", "Batch rejected.");
+        status = status.replace("Brak potwierdzenia zadania. Sprawdź Batches w OpenAI. Plik: ", "Batch not confirmed. Check Batches in OpenAI. File: ");
+        status = status.replace("Zapisano lekcje: ", "Lessons saved: ");
+        status = status.replace(" Brakuje: ", " Missing: ");
+        status = status.replace(". Sprawdź zadanie ", ". Check batch ");
+        status = status.replace(" w OpenAI.", " in OpenAI.");
+        status = status.replace(" • Paczki: ", " • Requests: ");
+        status = status.replace(", błędy: ", ", errors: ");
+        status = status.replace("\nAutomatyczne sprawdzanie niedostępne. Użyj Check Status.", "\nAutomatic checks unavailable. Tap Check Status.");
+        db.execSQL("UPDATE lesson_job SET status=?", new Object[]{status});
     }
 
     private WordFrequency frequencies() {
@@ -150,7 +179,7 @@ final class VocabularyDatabase extends SQLiteOpenHelper {
     BatchPayload payload(String model) throws IOException {
         String template = getPrompt();
         if (!template.contains(WORDS_PLACEHOLDER)) {
-            throw new IllegalArgumentException("Prompt musi zawierać " + WORDS_PLACEHOLDER);
+            throw new IllegalArgumentException("The prompt must contain " + WORDS_PLACEHOLDER);
         }
         return new BatchPayload(model, template);
     }

@@ -2,7 +2,6 @@ package com.pmg.englishvocabulary;
 
 import com.pmg.englishvocabulary.VocabularyDatabase.SortColumn;
 
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Paint;
@@ -33,7 +32,7 @@ import org.json.JSONException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public class VocabularyActivity extends Activity {
+public class VocabularyActivity extends EnglishActivity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final WordsAdapter adapter = new WordsAdapter();
     private SortColumn column = SortColumn.WORD;
@@ -82,10 +81,10 @@ public class VocabularyActivity extends Activity {
                 LessonJob.run(this, false, null);
             } else {
                 new AlertDialog.Builder(this).setTitle("Generate Lessons")
-                        .setMessage("Liczba słów: " + pending + ". Wysłać prompt, słowa i konteksty do OpenAI? " +
-                                "Generowanie jest płatne według cennika API.")
-                        .setNegativeButton("Anuluj", null)
-                        .setPositiveButton("Generuj", (dialog, which) -> LessonJob.run(this, true, null)).show();
+                        .setMessage("Words: " + pending + ". Send the prompt, words, and contexts to OpenAI? " +
+                                "Standard API charges apply.")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Generate", (dialog, which) -> LessonJob.run(this, true, null)).show();
             }
         });
         page.addView(generate, -1, -2);
@@ -99,7 +98,7 @@ public class VocabularyActivity extends Activity {
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         page.addView(status, -1, -2);
         forget = new Button(this);
-        forget.setText("Usuń niepotwierdzone zgłoszenie");
+        forget.setText("Remove unconfirmed submission");
         forget.setAllCaps(false);
         forget.setVisibility(View.GONE);
         page.addView(forget, -1, -2);
@@ -115,7 +114,7 @@ public class VocabularyActivity extends Activity {
         page.addView(header);
         empty = new TextView(this);
         empty.setGravity(Gravity.CENTER);
-        empty.setText("Wczytywanie…");
+        empty.setText("Loading…");
         page.addView(empty, new LinearLayout.LayoutParams(-1, 0, 1));
         list = new ListView(this);
         list.setEmptyView(empty);
@@ -148,11 +147,11 @@ public class VocabularyActivity extends Activity {
         adapter.notifyDataSetChanged();
         if (SingleLesson.running()) {
             status.setVisibility(View.VISIBLE);
-            status.setText("Generowanie pojedynczej lekcji…");
+            status.setText("Generating a lesson…");
         }
         if (LessonJob.running()) {
             status.setVisibility(View.VISIBLE);
-            status.setText(active ? "Sprawdzanie statusu…" : "Przygotowywanie i wysyłanie paczek…");
+            status.setText(active ? "Checking status…" : "Preparing and uploading batches…");
             return;
         }
         refresh(0);
@@ -188,13 +187,13 @@ public class VocabularyActivity extends Activity {
         String[] choices = new String[10];
         for (int i = 1; i <= 10; i++) {
             choices[i - 1] = i + "/10" + (i == item.automatic ? "  •  auto" : "")
-                    + (i == threshold ? "  •  próg" : "");
+                    + (i == threshold ? "  •  threshold" : "");
         }
         new AlertDialog.Builder(this)
-                .setTitle("Ocena słowa „" + item.cells[0] + "”")
+                .setTitle("Score for “" + item.cells[0] + "”")
                 .setSingleChoiceItems(choices, item.score - 1, null)
                 .setNeutralButton("Auto (" + item.automatic + ")", (dialog, which) -> saveScore(item, item.automatic))
-                .setNegativeButton("Anuluj", null)
+                .setNegativeButton("Cancel", null)
                 .setPositiveButton("Save", (dialog, which) ->
                         saveScore(item, ((AlertDialog) dialog).getListView().getCheckedItemPosition() + 1))
                 .show();
@@ -208,7 +207,7 @@ public class VocabularyActivity extends Activity {
                 db.saveScore(item.id, score);
             } catch (SQLiteException e) {
                 runOnUiThread(() -> Toast.makeText(getApplicationContext(),
-                        "Nie udało się zapisać oceny.", Toast.LENGTH_SHORT).show());
+                        "Could not save the score.", Toast.LENGTH_SHORT).show());
             }
         });
         // The single-thread executor reads the list only after the write finishes.
@@ -249,7 +248,7 @@ public class VocabularyActivity extends Activity {
                     boolean excluded = !generated && score < minimum;
                     if (excluded) skipped++;
                     else if (!generated) remaining++;
-                    String date = cursor.isNull(1) ? "Brak daty" : format.format(new Date(cursor.getLong(1)));
+                    String date = cursor.isNull(1) ? "Unknown date" : format.format(new Date(cursor.getLong(1)));
                     rows.add(new WordRow(cursor.getLong(5), cursor.getString(0), date, generated,
                             score, cursor.getInt(4), excluded));
                 }
@@ -261,27 +260,27 @@ public class VocabularyActivity extends Activity {
                     batchWords = queued;
                     pending = count;
                     threshold = minimum;
-                    summary.setText("Próg: " + minimum + "/10   •   " + (active ? "Spełnia próg: " : "Do wysłania: ")
-                            + count + "   •   Pominięte: " + below + "\nDotknij oceny, aby ją zmienić.");
+                    summary.setText("Minimum: " + minimum + "/10   •   " + (active ? "Eligible: " : "To send: ")
+                            + count + "   •   Skipped: " + below + "\nTap a score to change it.");
                     forget.setVisibility(unconfirmed == null ? View.GONE : View.VISIBLE);
                     forget.setOnClickListener(v -> new AlertDialog.Builder(this)
-                            .setTitle("Usunąć lokalne zgłoszenie?")
-                            .setMessage("Najpierw użyj Check Status i sprawdź Batches w OpenAI. " +
-                                    "Usunięcie nie anuluje zdalnego zadania. Ponowne wysłanie może oznaczać drugą opłatę.")
-                            .setNegativeButton("Anuluj", null)
-                            .setPositiveButton("Usuń", (d, w) -> LessonJob.forgetUnconfirmed(this, unconfirmed)).show());
+                            .setTitle("Remove local submission?")
+                            .setMessage("First tap Check Status and check Batches in OpenAI. " +
+                                    "Removing this record won't cancel the remote batch. Resubmitting may result in a second charge.")
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Remove", (d, w) -> LessonJob.forgetUnconfirmed(this, unconfirmed)).show());
                     generate.setText(active ? "Check Status" : "Generate Lessons");
                     generate.setEnabled(!SingleLesson.running() && (active || count > 0));
-                    status.setText(SingleLesson.running() ? "Generowanie pojedynczej lekcji…" : progress);
+                    status.setText(SingleLesson.running() ? "Generating a lesson…" : progress);
                     status.setVisibility(status.length() == 0 ? View.GONE : View.VISIBLE);
                 });
             } catch (SQLiteException | JSONException e) {
-                runOnUiThread(() -> show(current, new ArrayList<>(), "Nie udało się odczytać słów."));
+                runOnUiThread(() -> show(current, new ArrayList<>(), "Could not load words."));
                 return;
             }
             runOnUiThread(() -> {
                 if (current != request || isDestroyed()) return;
-                show(current, rows, "Brak słów. Wróć i wybierz Import z menu ⋮.");
+                show(current, rows, "No words yet. Go back and choose Import from the ⋮ menu.");
                 if (editedId < 0) return;
                 if (editedId > 0 && selected == SortColumn.SCORE) {
                     for (int i = 0; i < rows.size(); i++) {
@@ -335,7 +334,7 @@ public class VocabularyActivity extends Activity {
             this.excluded = excluded;
             this.generated = generated;
             cells = new String[]{word, date, generated ? "Ready" : "Generate",
-                    score + (score != automatic ? " ✎" : frequency == 0 ? "*" : "") + (excluded ? "\npomiń" : "")};
+                    score + (score != automatic ? " ✎" : frequency == 0 ? "*" : "") + (excluded ? "\nskip" : "")};
         }
     }
 
@@ -355,7 +354,7 @@ public class VocabularyActivity extends Activity {
             word.setTextColor(item.generated ? 0xff00685f : 0xff172d39);
             word.setPaintFlags(item.generated ? word.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG
                     : word.getPaintFlags() & ~Paint.UNDERLINE_TEXT_FLAG);
-            word.setContentDescription(item.generated ? "Otwórz lekcję: " + entry[0] : null);
+            word.setContentDescription(item.generated ? "Open lesson: " + entry[0] : null);
             word.setOnClickListener(item.generated ? v -> startActivity(new Intent(
                     VocabularyActivity.this, LessonActivity.class).putExtra(LessonActivity.WORD_ID, item.id)) : null);
             word.setClickable(item.generated);
@@ -365,14 +364,14 @@ public class VocabularyActivity extends Activity {
             action.setText(waiting ? "Pending" : entry[2]);
             action.setTextColor(waiting ? 0xff865600 : available || item.generated ? 0xff00685f : 0xff526575);
             action.setBackgroundColor(available ? 0xffdeefec : 0x00000000);
-            action.setContentDescription(available ? "Generuj lekcję: " + entry[0] : null);
+            action.setContentDescription(available ? "Generate lesson: " + entry[0] : null);
             action.setOnClickListener(available ? v ->
                     SingleLesson.confirm(VocabularyActivity.this, item.id, entry[0], false) : null);
             action.setClickable(available);
             TextView score = (TextView) line.getChildAt(3);
             score.setTextColor(0xff00685f);
             score.setMinHeight(Math.round(48 * getResources().getDisplayMetrics().density));
-            score.setContentDescription("Zmień ocenę słowa " + entry[0] + ", obecnie " + item.score + " na 10");
+            score.setContentDescription("Change score for " + entry[0] + ", currently " + item.score + " out of 10");
             score.setOnClickListener(v -> editScore(item));
             return line;
         }

@@ -32,7 +32,7 @@ public class ReviewActivity extends StudyScreen {
     private void load() {
         int version = ++request;
         page.removeAllViews();
-        label("Wczytywanie…",16);
+        label("Loading…",16);
         long target = getIntent().getLongExtra(LessonActivity.WORD_ID,-1);
         String token = getIntent().getStringExtra(StudyReminder.TOKEN);
         StudyStore.WORK.execute(() -> {
@@ -42,7 +42,7 @@ public class ReviewActivity extends StudyScreen {
                     runOnUiThread(() -> {
                         if (isDestroyed() || isFinishing() || version!=request) return;
                         page.removeAllViews();
-                        label("Test • bez zapisu postępów",16);
+                        label("Test • Progress will not be saved",16);
                         showCard(card,0,token,null);
                     });
                     return;
@@ -59,19 +59,19 @@ public class ReviewActivity extends StudyScreen {
                     if (isDestroyed() || isFinishing() || version!=request) return;
                     page.removeAllViews();
                     scroll.scrollTo(0,0);
-                    label("Nowe słowa dzisiaj: "+started+" / "+options.values[0],16);
+                    label("New words today: "+started+" / "+options.values[0],16);
                     if (stale) {
-                        label("Ta powtórka jest już nieaktualna.",20);
-                        button("Dalej",this::next);
+                        label("This review is no longer available.",20);
+                        button("Next",this::next);
                     } else if (lesson == null) {
-                        label("Na teraz wszystko gotowe",23);
-                        if (item != null && item.due <= wake) label("Następny termin: "+
-                                DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(new Date(item.due)),17);
-                        else label("Nowe słowa wymagają zapisanych lekcji i wolnego miejsca w dziennym limicie.",16);
+                        label("You're all caught up",23);
+                        if (item != null && item.due <= wake) label("Next review: "+
+                                DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.SHORT,java.util.Locale.US).format(new Date(item.due)),17);
+                        else label("New words need a saved lesson and a free slot in your daily limit.",16);
                         button("Vocabulary",() -> startActivity(new Intent(this,VocabularyActivity.class)));
                         button("Settings",() -> startActivity(new Intent(this,StudySettingsActivity.class)));
                     } else if (item.lesson()) {
-                        label(item.slot==StudyStore.NEW ? "Nowe słowo" : "Powrót do pełnej lekcji",20);
+                        label(item.slot==StudyStore.NEW ? "New word" : "Relearn the full lesson",20);
                         label(item.word,28);
                         label(Flashcard.meaning(lesson),18);
                         button("Open Lesson",() -> startActivity(new Intent(this,LessonActivity.class)
@@ -82,13 +82,13 @@ public class ReviewActivity extends StudyScreen {
                     }
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> { if (!isDestroyed()) label("Nie udało się odczytać lekcji.",17); });
+                runOnUiThread(() -> { if (!isDestroyed()) label("Could not load the lesson.",17); });
             }
         });
     }
 
     private void showCard(Flashcard card,int slot,String token,StudyStore.Item item) {
-        label("Powtórka • "+new String[]{"Rozumienie","Przypominanie","Kontekst"}[slot],16);
+        label("Review • "+new String[]{"Recognition","Recall","Context"}[slot],16);
         label(card.question,23);
         if (token.equals(revealed)) {
             label(card.answer,20);
@@ -109,7 +109,7 @@ public class ReviewActivity extends StudyScreen {
 
     private void submit(StudyStore.Item item,int grade) {
         if (getIntent().getBooleanExtra(StudyReminder.PREVIEW,false)) {
-            Toast.makeText(this,"Test zakończony. Postępy bez zmian.",Toast.LENGTH_SHORT).show();
+            Toast.makeText(this,"Test complete. Your progress is unchanged.",Toast.LENGTH_SHORT).show();
             finish();
             return;
         }
@@ -121,9 +121,9 @@ public class ReviewActivity extends StudyScreen {
                 StudyStore store = new StudyStore(helper,StudyOptions.read(this));
                 boolean ok = store.act(item.id,item.token(),grade,System.currentTimeMillis());
                 if (ok) StudyReminder.clear(this,item.id);
-                result = !ok ? "Powtórka jest już nieaktualna." : grade<0 ? "Odłożono." :
-                        store.forWord(item.id).slot == StudyStore.RELEARN ? "Zaplanowano ponowną lekcję." : "Zapisano ocenę.";
-            } catch (RuntimeException e) { result="Nie udało się zapisać odpowiedzi."; }
+                result = !ok ? "This review is no longer available." : grade<0 ? "Snoozed." :
+                        store.forWord(item.id).slot == StudyStore.RELEARN ? "Full lesson scheduled for review." : "Rating saved.";
+            } catch (RuntimeException e) { result="Could not save your answer."; }
             StudyReminder.schedule(this);
             String message=result;
             runOnUiThread(() -> {

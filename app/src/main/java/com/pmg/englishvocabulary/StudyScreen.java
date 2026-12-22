@@ -1,6 +1,5 @@
 package com.pmg.englishvocabulary;
 
-import android.app.Activity;
 import android.os.Build;
 import android.view.MenuItem;
 import android.view.WindowInsets;
@@ -10,7 +9,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toolbar;
 
-abstract class StudyScreen extends Activity {
+abstract class StudyScreen extends EnglishActivity {
     LinearLayout page;
     ScrollView scroll;
     int unit;

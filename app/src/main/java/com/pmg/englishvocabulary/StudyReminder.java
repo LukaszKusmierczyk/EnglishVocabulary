@@ -44,14 +44,14 @@ public final class StudyReminder extends BroadcastReceiver {
         if (id > 0) return new JSONObject(db.getLesson(id));
         return new JSONObject().put("word","reluctant").put("ipa","/rɪˈlʌktənt/")
                 .put("partOfSpeech","adjective").put("cefrLevel","B2").put("lemma","reluctant")
-                .put("meanings",new org.json.JSONArray().put("niechętny, oporny"))
-                .put("examples",new org.json.JSONArray().put("She was reluctant to speak. — Niechętnie zabierała głos."))
-                .put("collocations",new org.json.JSONArray().put("reluctant to agree — niechętny do wyrażenia zgody"));
+                .put("meanings",new org.json.JSONArray().put("unwilling or hesitant"))
+                .put("examples",new org.json.JSONArray().put("She was reluctant to speak."))
+                .put("collocations",new org.json.JSONArray().put("reluctant to agree"));
     }
 
     private static void showPreview(Context app,boolean review,long id,boolean reveal) {
         if (!allowed(app)) {
-            toast(app,"Zezwól na powiadomienia w ustawieniach Androida.");
+            toast(app,"Allow notifications in Android settings.");
             return;
         }
         try (VocabularyDatabase helper = new VocabularyDatabase(app)) {
@@ -63,9 +63,9 @@ public final class StudyReminder extends BroadcastReceiver {
             }
             JSONObject lesson = previewLesson(helper,id);
             post(app,new StudyStore.Item(id,lesson.getString("word"),review),lesson,reveal);
-            if (!reveal) toast(app,"Wysłano test. Rozwiń panel powiadomień.");
+            if (!reveal) toast(app,"Test sent. Open your notification panel.");
         } catch (Exception e) {
-            toast(app,"Nie udało się wyświetlić testu powiadomienia.");
+            toast(app,"Could not show the test notification.");
         }
     }
 
@@ -89,7 +89,7 @@ public final class StudyReminder extends BroadcastReceiver {
                 } else {
                     app.getSystemService(NotificationManager.class).cancel(
                             intent.getBooleanExtra("review",false) ? TEST_REVIEW : TEST_LESSON);
-                    toast(app,"Test zakończony. Postępy bez zmian.");
+                    toast(app,"Test complete. Your progress is unchanged.");
                 }
             } finally { result.finish(); }
         });
@@ -130,7 +130,7 @@ public final class StudyReminder extends BroadcastReceiver {
                         if (store.act(id,token,grade,now)) {
                             clear(app,id);
                             if (grade == 1 && store.forWord(id).slot == StudyStore.RELEARN) {
-                                toast(app,"Zaplanowano ponowną naukę całej lekcji.");
+                                toast(app,"Full lesson scheduled for review.");
                             }
                         }
                     }
@@ -179,7 +179,7 @@ public final class StudyReminder extends BroadcastReceiver {
         NotificationManager manager = app.getSystemService(NotificationManager.class);
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= 26) {
-            manager.createNotificationChannel(new NotificationChannel(CHANNEL,"Lekcje i powtórki",
+            manager.createNotificationChannel(new NotificationChannel(CHANNEL,"Lessons and reviews",
                     NotificationManager.IMPORTANCE_DEFAULT));
             b = new Notification.Builder(app,CHANNEL);
         } else b = new Notification.Builder(app);
@@ -195,7 +195,7 @@ public final class StudyReminder extends BroadcastReceiver {
                 .setVisibility(Notification.VISIBILITY_PRIVATE).setOnlyAlertOnce(reveal)
                 .setCategory(Notification.CATEGORY_REMINDER);
         if (item.lesson()) {
-            String title = (item.slot == StudyStore.NEW ? "Nowe słowo" : "Powrót do lekcji") + " • " + item.word;
+            String title = (item.slot == StudyStore.NEW ? "New word" : "Relearn") + " • " + item.word;
             String intro = LessonText.format(lesson.opt("ipa")) + "  " + Flashcard.meaning(lesson);
             String example = lesson.optJSONArray("examples") == null ? "" :
                     LessonText.format(lesson.optJSONArray("examples").opt(0));
@@ -205,11 +205,11 @@ public final class StudyReminder extends BroadcastReceiver {
         } else {
             Flashcard card = Flashcard.from(lesson,item.slot);
             if (!reveal) {
-                b.setContentTitle("Powtórka • Przypomnij sobie").setContentText(card.question)
+                b.setContentTitle("Review • Try to recall the answer").setContentText(card.question)
                         .setStyle(new Notification.BigTextStyle().bigText(card.question))
                         .addAction(0,"Show Answer",action(app,item,0)).addAction(0,"Later",later);
             } else {
-                b.setContentTitle("Odpowiedź • " + item.word).setContentText(card.answer);
+                b.setContentTitle("Answer • " + item.word).setContentText(card.answer);
                 RemoteViews expanded = new RemoteViews(app.getPackageName(),R.layout.review_answer);
                 expanded.setTextViewText(R.id.answer,card.answer);
                 expanded.setOnClickPendingIntent(R.id.later,later);

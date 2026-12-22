@@ -14,7 +14,7 @@
         </receiver>
         <activity android:name=".StudySettingsActivity" android:label="Learning" android:exported="false"
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />
-        <activity android:name=".ReviewActivity" android:label="Nauka" android:exported="false"
+        <activity android:name=".ReviewActivity" android:label="Learn / Review" android:exported="false"
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />
         <service android:name=".LessonJob" android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="true" />
@@ -22,7 +22,7 @@
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".PromptActivity" android:label="Prompt" android:exported="false"
             android:windowSoftInputMode="adjustResize" />
-        <activity android:name=".LessonActivity" android:label="Lekcja" android:exported="false"
+        <activity android:name=".LessonActivity" android:label="Lesson" android:exported="false"
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />
         <activity android:name=".VocabularyActivity" android:label="Vocabulary" android:exported="false"
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />

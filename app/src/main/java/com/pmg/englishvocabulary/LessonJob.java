@@ -76,25 +76,25 @@ public final class LessonJob extends JobService {
                     }
                 } catch (BatchApi.HttpError e) {
                     message(db, "OpenAI HTTP " + e.code + ". " + (e.code == 401 || e.code == 403
-                            ? "Sprawdź klucz i uprawnienia Files oraz Batches."
-                            : "Sprawdź projekt, limity i dostęp do modelu."));
+                            ? "Check your API key and access to Files and Batches."
+                            : "Check your project, usage limits, and model access."));
                 } catch (GeneralSecurityException e) {
-                    message(db, "Nie można odczytać klucza. Sprawdź Settings → OpenAI.");
+                    message(db, "Could not read the API key. Check Settings → OpenAI.");
                 } catch (IOException e) {
-                    message(db, "Błąd połączenia lub odczytu danych. Spróbuj ponownie.");
+                    message(db, "Could not connect or read the data. Try again.");
                 } catch (JSONException e) {
-                    message(db, "Nieprawidłowa odpowiedź OpenAI. Spróbuj ponownie.");
+                    message(db, "Invalid response from OpenAI. Try again.");
                 } catch (IllegalArgumentException e) {
-                    message(db, "Dodaj {{words_json}} w Settings → Prompt.");
+                    message(db, "Add {{words_json}} in Settings → Prompt.");
                 }
                 try (Cursor row = db.rawQuery("SELECT file_id FROM lesson_job", null)) {
                     if (row.moveToFirst() && row.isNull(0)) app.getSystemService(JobScheduler.class).cancel(JOB_ID);
                 }
             } catch (RuntimeException e) {
                 logFailure("Batch", e);
-                String reason = e instanceof SQLiteFullException ? "Brak miejsca na zapis lekcji."
-                        : e instanceof SQLiteException ? "Błąd lokalnej bazy danych."
-                        : "Błąd obsługi Batch API (" + e.getClass().getSimpleName() + ").";
+                String reason = e instanceof SQLiteFullException ? "Not enough space to save lessons."
+                        : e instanceof SQLiteException ? "Local database error."
+                        : "Batch API error (" + e.getClass().getSimpleName() + ").";
                 MAIN.post(() -> android.widget.Toast.makeText(app, reason,
                         android.widget.Toast.LENGTH_LONG).show());
             } finally {
@@ -123,7 +123,7 @@ public final class LessonJob extends JobService {
         if (file == null && !submit) return;
         String[] config = new OpenAISettings(app).read();
         if (config == null) {
-            message(db, "Zapisz klucz API i model w Settings → OpenAI.");
+            message(db, "Save your API key and model in Settings → OpenAI.");
             return;
         }
         BatchApi api = new BatchApi(config[1]);
@@ -132,20 +132,20 @@ public final class LessonJob extends JobService {
         if (file == null) {
             BatchPayload payload = helper.prepareLessonPrompts(config[0]);
             if (payload.expected.length() == 0) {
-                message(db, "Nie ma słów do wygenerowania.");
+                message(db, "No words are eligible for generation.");
                 return;
             }
             file = api.upload(payload.jsonl);
             expected = payload.expected.toString();
             db.execSQL("UPDATE lesson_job SET file_id=?,expected=?,status=?",
-                    new Object[]{file, expected, "Przesłano plik. Sprawdzam utworzenie zadania…"});
+                    new Object[]{file, expected, "File uploaded. Checking batch submission…"});
             // Persist the upload before attempting background work or a billable request.
             scheduled = schedule(app);
             try {
                 batch = api.create(file);
             } catch (BatchApi.HttpError e) {
                 if (e.code >= 400 && e.code < 500 && e.code != 408) {
-                    helper.finishJob(null, Collections.emptyMap(), "Odrzucono zadanie.");
+                    helper.finishJob(null, Collections.emptyMap(), "Batch rejected.");
                 }
                 throw e;
             }
@@ -153,7 +153,7 @@ public final class LessonJob extends JobService {
             scheduled = schedule(app);
             batch = batchId == null ? api.find(file) : api.status(batchId);
             if (batch == null) {
-                message(db, "Brak potwierdzenia zadania. Sprawdź Batches w OpenAI. Plik: " + file);
+                message(db, "Batch not confirmed. Check Batches in OpenAI. File: " + file);
                 return;
             }
         }
@@ -169,17 +169,17 @@ public final class LessonJob extends JobService {
                 if (!batch.isNull("output_file_id")) api.download(batch.getString("output_file_id"), results);
                 int saved = results.lessons.size();
                 int total = BatchPayload.count(ids);
-                String summary = "Zapisano lekcje: " + saved + "/" + total + " (" + state + ").";
+                String summary = "Lessons saved: " + saved + "/" + total + " (" + state + ").";
                 if (saved < total) {
-                    summary += " Brakuje: " + (total - saved) + ". Sprawdź zadanie " + id + " w OpenAI.";
+                    summary += " Missing: " + (total - saved) + ". Check batch " + id + " in OpenAI.";
                 }
                 helper.finishJob(id, results.lessons, summary);
                 return;
             default:
                 JSONObject counts = batch.optJSONObject("request_counts");
-                String progress = counts == null ? "" : " • Paczki: " + counts.optInt("completed")
-                        + "/" + counts.optInt("total") + ", błędy: " + counts.optInt("failed");
-                String hint = scheduled ? "" : "\nAutomatyczne sprawdzanie niedostępne. Użyj Check Status.";
+                String progress = counts == null ? "" : " • Requests: " + counts.optInt("completed")
+                        + "/" + counts.optInt("total") + ", errors: " + counts.optInt("failed");
+                String hint = scheduled ? "" : "\nAutomatic checks unavailable. Tap Check Status.";
                 message(db, "OpenAI: " + state + progress + hint);
         }
     }
