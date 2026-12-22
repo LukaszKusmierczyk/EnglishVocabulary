@@ -3,10 +3,18 @@ package com.pmg.englishvocabulary;
 import android.database.sqlite.SQLiteException;
 import android.graphics.Typeface;
 import android.os.Bundle;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.view.Gravity;
+import android.widget.ImageButton;
+import android.widget.LinearLayout;
+import java.util.Locale;
+import android.view.View;
 import android.widget.Toast;
 import android.widget.Button;
 import android.widget.TextView;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -16,6 +24,9 @@ public class LessonActivity extends StudyScreen {
     private Button regenerate;
     private int loadVersion;
     private int restoreY;
+    private TextToSpeech speech;
+    private boolean ready;
+    private int speechSession;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -35,6 +46,13 @@ public class LessonActivity extends StudyScreen {
     }
 
     @Override protected void onStop() {
+        speechSession++;
+        ready = false;
+        if (speech != null) {
+            speech.stop();
+            speech.shutdown();
+            speech = null;
+        }
         restoreY = scroll.getScrollY();
         SingleLesson.listen(null);
         super.onStop();
@@ -131,7 +149,7 @@ public class LessonActivity extends StudyScreen {
                 LessonText.format(lesson.opt("cefrLevel")), 16, false);
         if (!word.equals(lesson.optString("lemma"))) section("Base form", lesson.opt("lemma"));
         section("IPA pronunciation", lesson.opt("ipa"));
-        section("How to pronounce it", lesson.opt("pronunciation"));
+        pronunciation(word, lesson.opt("pronunciation"));
         section("Meanings", lesson.opt("meanings"));
         section("Meaning in context", lesson.opt("contextExplanation"));
         section("Examples", lesson.opt("examples"));
@@ -141,8 +159,90 @@ public class LessonActivity extends StudyScreen {
         section("Related words", lesson.opt("relatedWords"));
         section("Memory aid", lesson.opt("mnemonic"));
         section("Flashcards", lesson.opt("flashcards"));
-        section("Exercises", lesson.opt("exercises"));
+        exercises(lesson.optJSONArray("exercises"));
         scroll.post(() -> scroll.scrollTo(0, y));
+    }
+
+    private void pronunciation(String word, Object description) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        page.addView(row, -1, -2);
+        TextView heading = new TextView(this);
+        heading.setText("How to pronounce it");
+        heading.setTextSize(19);
+        heading.setTypeface(Typeface.DEFAULT_BOLD);
+        heading.setTextColor(0xff00685f);
+        row.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
+        ImageButton play = new ImageButton(this, null, android.R.attr.borderlessButtonStyle);
+        play.setImageResource(R.drawable.ic_pronounce);
+        play.setContentDescription("Listen to " + word + " in American English");
+        play.setOnClickListener(v -> pronounce(word));
+        row.addView(play, 12 * unit, 12 * unit);
+        String body = LessonText.format(description);
+        if (!body.isEmpty()) text(body, 17, false);
+    }
+
+    private void pronounce(String word) {
+        if (ready) {
+            speak(word);
+            return;
+        }
+        if (speech != null) return;
+        int session = ++speechSession;
+        speech = new TextToSpeech(getApplicationContext(), status -> page.post(() -> {
+            if (session != speechSession) return;
+            if (status != TextToSpeech.SUCCESS ||
+                    speech.setLanguage(Locale.US) < TextToSpeech.LANG_COUNTRY_AVAILABLE) {
+                speech.shutdown();
+                speech = null;
+                speechError();
+                return;
+            }
+            speech.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                @Override public void onStart(String id) {}
+                @Override public void onDone(String id) {}
+                @Override public void onError(String id) {
+                    runOnUiThread(() -> {
+                        if (session == speechSession) speechError();
+                    });
+                }
+            });
+            ready = true;
+            speak(word);
+        }));
+    }
+
+    private void speak(String word) {
+        if (speech.speak(word, TextToSpeech.QUEUE_FLUSH, null, "pronunciation") == TextToSpeech.ERROR)
+            speechError();
+    }
+
+    private void speechError() {
+        Toast.makeText(this, "Cannot play pronunciation. Check the English (US) voice in Android text-to-speech settings.",
+                Toast.LENGTH_LONG).show();
+    }
+
+    private void exercises(JSONArray items) {
+        if (items == null || items.length() == 0) return;
+        text("Exercises", 19, true);
+        for (int i = 0; i < items.length(); i++) {
+            Object item = items.opt(i);
+            String question = LessonText.format(item, LessonText.Part.QUESTION);
+            String answer = LessonText.format(item, LessonText.Part.ANSWER);
+            text((i + 1) + ". " + question, 17, false);
+            if (answer.isEmpty()) continue;
+            Button toggle = new Button(this);
+            toggle.setAllCaps(false);
+            toggle.setText("Show");
+            page.addView(toggle);
+            TextView solution = text(answer, 17, false);
+            solution.setVisibility(View.GONE);
+            toggle.setOnClickListener(v -> {
+                boolean show = solution.getVisibility() == View.GONE;
+                solution.setVisibility(show ? View.VISIBLE : View.GONE);
+                toggle.setText(show ? "Hide" : "Show");
+            });
+        }
     }
 
     private void section(String heading, Object value) {
@@ -152,7 +252,7 @@ public class LessonActivity extends StudyScreen {
         text(body.replace("\n• ", "\n\n• "), 17, false);
     }
 
-    private void text(String content, int size, boolean title) {
+    private TextView text(String content, int size, boolean title) {
         TextView view = new TextView(this);
         view.setText(content);
         view.setTextSize(size);
@@ -162,6 +262,7 @@ public class LessonActivity extends StudyScreen {
         view.setLineSpacing(unit, 1);
         view.setTextIsSelectable(true);
         page.addView(view);
+        return view;
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {

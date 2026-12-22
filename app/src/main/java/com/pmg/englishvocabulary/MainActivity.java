@@ -42,7 +42,6 @@ public class MainActivity extends StudyScreen {
         setup();
         getActionBar().setDisplayHomeAsUpEnabled(false);
         setTitle("My progress");
-        scroll.setBackgroundColor(0xfff5f8f7);
         LinearLayout hero = new LinearLayout(this);
         hero.setOrientation(LinearLayout.VERTICAL);
         hero.setPadding(5*unit,4*unit,5*unit,4*unit);

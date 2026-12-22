@@ -5,15 +5,28 @@ import org.json.JSONObject;
 
 import java.util.Iterator;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 final class LessonText {
+    enum Part { ALL, QUESTION, ANSWER }
+
+    private static final Pattern ANSWER_FIELD = Pattern.compile(
+            ".*(answer|solution|explanation|rationale|feedback|response).*|(?:is)?correct.*|back|key");
+    private static final Pattern INLINE_ANSWER = Pattern.compile(
+            "(?i)\\b(?:(?:correct |sample |possible )?answer|solution|explanation)\\s*:");
+
     static String format(Object value) {
+        return format(value, Part.ALL);
+    }
+
+    static String format(Object value, Part partToShow) {
         if (value == null || value == JSONObject.NULL) return "";
         StringBuilder text = new StringBuilder();
         if (value instanceof JSONArray) {
             JSONArray array = (JSONArray) value;
             for (int i = 0; i < array.length(); i++) {
-                String part = format(array.opt(i));
+                String part = format(array.opt(i), partToShow);
                 if (part.isEmpty()) continue;
                 if (text.length() > 0) text.append('\n');
                 text.append("• ").append(part);
@@ -22,7 +35,12 @@ final class LessonText {
             JSONObject object = (JSONObject) value;
             for (Iterator<String> it = object.keys(); it.hasNext();) {
                 String key = it.next();
-                String part = format(object.opt(key));
+                Part child = partToShow;
+                if (child != Part.ALL && ANSWER_FIELD.matcher(key.toLowerCase(Locale.ROOT)).matches()) {
+                    if (child == Part.QUESTION) continue;
+                    child = Part.ALL;
+                }
+                String part = format(object.opt(key), child);
                 if (part.isEmpty()) continue;
                 if (text.length() > 0) text.append('\n');
                 String label = label(key);
@@ -30,7 +48,14 @@ final class LessonText {
                 text.append(part);
             }
         } else {
-            return value.toString().trim();
+            String raw = value.toString().trim();
+            if (partToShow == Part.ALL) return raw;
+            Matcher marker = INLINE_ANSWER.matcher(raw);
+            if (marker.find()) {
+                return (partToShow == Part.QUESTION ? raw.substring(0, marker.start())
+                        : raw.substring(marker.start())).trim();
+            }
+            return partToShow == Part.QUESTION ? raw : "";
         }
         return text.toString();
     }

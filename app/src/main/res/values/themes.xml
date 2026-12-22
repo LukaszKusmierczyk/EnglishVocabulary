@@ -1,0 +1,8 @@
+<resources>
+    <style name="VocabularyTheme" parent="@android:style/Theme.Material.Light">
+        <item name="android:windowBackground">@drawable/london_background</item>
+    </style>
+    <style name="VocabularyTheme.Full" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@drawable/london_background</item>
+    </style>
+</resources>
