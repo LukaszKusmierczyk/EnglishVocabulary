@@ -9,6 +9,11 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
+import android.view.View;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.content.res.ColorStateList;
+import android.widget.ProgressBar;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.widget.TextView;
@@ -19,40 +24,59 @@ import android.widget.Toast;
 import java.io.IOException;
 import java.io.InputStream;
 
-public class MainActivity extends EnglishActivity {
+public class MainActivity extends StudyScreen {
     private static final int IMPORT = 1;
     private static final int VOCABULARY = 2;
     private static final int PROMPT = 3;
     private static final int OPEN_AI = 4;
     private static final int FREQUENCY = 5;
     private static final int STUDY = 6, LEARNING = 7;
-    private TextView message;
+    private TextView message, learned, total, eligible, generated, completed, minimum, remaining;
+    private ProgressBar progress;
+    private int statsVersion;
     private ImportTask task;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        message = new TextView(this);
-        message.setTextSize(22);
-        message.setGravity(Gravity.CENTER);
-        message.setPadding(48, 48, 48, 48);
-        LinearLayout home = new LinearLayout(this);
-        home.setGravity(Gravity.CENTER);
-        home.setOrientation(LinearLayout.VERTICAL);
-        int pad = Math.round(24 * getResources().getDisplayMetrics().density);
-        home.setPadding(pad,pad,pad,pad);
-        home.addView(message,-1,-2);
-        Button learn = new Button(this);
-        learn.setAllCaps(false);
-        learn.setText("Learn / Review");
-        learn.setOnClickListener(v -> startActivity(new Intent(this,ReviewActivity.class)));
-        home.addView(learn,-1,-2);
-        Button settings = new Button(this);
-        settings.setAllCaps(false);
-        settings.setText("Learning & Notifications");
-        settings.setOnClickListener(v -> startActivity(new Intent(this,StudySettingsActivity.class)));
-        home.addView(settings,-1,-2);
-        setContentView(home);
+        setup();
+        getActionBar().setDisplayHomeAsUpEnabled(false);
+        setTitle("My progress");
+        scroll.setBackgroundColor(0xfff5f8f7);
+        LinearLayout hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.VERTICAL);
+        hero.setPadding(5*unit,4*unit,5*unit,4*unit);
+        hero.setBackground(panel(0xff005c54));
+        page.addView(hero,-1,-2);
+        line(hero,"Words learned",17,0xffd0fff2);
+        learned = line(hero,"—",38,0xffffffff);
+        learned.setTypeface(Typeface.DEFAULT_BOLD);
+        progress = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        progress.setProgressTintList(ColorStateList.valueOf(0xff86eed0));
+        progress.setProgressBackgroundTintList(ColorStateList.valueOf(0xff488982));
+        hero.addView(progress,-1,5*unit);
+        line(hero,"A word counts when its last 3 reviews were all Good or Easy.",14,0xffe6fff7);
+
+        LinearLayout details = new LinearLayout(this);
+        details.setOrientation(LinearLayout.VERTICAL);
+        details.setBackground(panel(0xffffffff));
+        details.setPadding(4*unit,2*unit,4*unit,2*unit);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1,-2);
+        params.setMargins(0,4*unit,0,2*unit);
+        page.addView(details,params);
+        total = metric(details,"Total words");
+        eligible = metric(details,"Eligible for lessons");
+        minimum = line(details,"",14,0xff526575);
+        generated = metric(details,"Lessons generated");
+        completed = metric(details,"Lessons completed");
+        line(details,"Counted once when you tap Start Learning.",14,0xff526575);
+        remaining = label("",15);
+        message = label("",15);
+        Button learn = button("Learn / Review",() -> startActivity(new Intent(this,ReviewActivity.class)));
+        learn.setBackgroundTintList(ColorStateList.valueOf(0xff00685f));
+        learn.setTextColor(0xffffffff);
+        button("Vocabulary",() -> startActivity(new Intent(this,VocabularyActivity.class)));
+        button("Learning & Notifications",() -> startActivity(new Intent(this,StudySettingsActivity.class)));
         task = (ImportTask) getLastNonConfigurationInstance();
         if (task == null) task = new ImportTask();
         task.activity = this;
@@ -62,7 +86,74 @@ public class MainActivity extends EnglishActivity {
 
     private void render() {
         message.setText(task.status);
+        message.setVisibility(task.status.isEmpty() ? View.GONE : View.VISIBLE);
         invalidateOptionsMenu();
+    }
+
+    private GradientDrawable panel(int color) {
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(color);
+        background.setCornerRadius(4*unit);
+        return background;
+    }
+
+    private TextView line(LinearLayout parent,String text,int size,int color) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextColor(color);
+        view.setTextSize(size);
+        parent.addView(view,-1,-2);
+        return view;
+    }
+
+    private TextView metric(LinearLayout parent,String title) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0,2*unit,0,unit);
+        parent.addView(row,-1,-2);
+        line(row,title,16,0xff172d39).setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+        TextView value = line(row,"—",20,0xff00685f);
+        value.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
+        value.setTypeface(Typeface.DEFAULT_BOLD);
+        return value;
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        LearningStats.listen(this::refreshStats);
+        refreshStats();
+    }
+
+    @Override protected void onStop() {
+        LearningStats.listen(null);
+        statsVersion++;
+        super.onStop();
+    }
+
+    private void refreshStats() {
+        int version = ++statsVersion;
+        StudyStore.WORK.execute(() -> {
+            try (VocabularyDatabase db = new VocabularyDatabase(getApplicationContext())) {
+                LearningStats stats = new LearningStats(db);
+                runOnUiThread(() -> {
+                    if (version != statsVersion || isDestroyed()) return;
+                    learned.setText(stats.learned + " / " + stats.total);
+                    progress.setMax(Math.max(1,stats.total));
+                    progress.setProgress(stats.learned);
+                    total.setText(String.valueOf(stats.total));
+                    eligible.setText(String.valueOf(stats.eligible));
+                    minimum.setText("Score of " + stats.minimum + "/10 or higher");
+                    generated.setText(String.valueOf(stats.generated));
+                    completed.setText(String.valueOf(stats.completed));
+                    remaining.setText(stats.total == 0 ? "Choose Import from the ⋮ menu to add Kindle words."
+                            : "Eligible words without a lesson: " + stats.remaining);
+                });
+            } catch (SQLiteException e) {
+                runOnUiThread(() -> {
+                    if (version == statsVersion) remaining.setText("Could not load progress.");
+                });
+            }
+        });
     }
 
     @Override public Object onRetainNonConfigurationInstance() {
@@ -179,7 +270,7 @@ public class MainActivity extends EnglishActivity {
     private static final class ImportTask {
         MainActivity activity;
         boolean running;
-        String status = "Learn and review\n\nOpen the ⋮ menu to import words or browse Vocabulary.";
+        String status = "";
 
         void start(Context context, Uri uri) {
             running = true;
@@ -190,6 +281,7 @@ public class MainActivity extends EnglishActivity {
                     running = false;
                     status = result;
                     if (activity != null) activity.render();
+                    LearningStats.changed();
                 });
             }, "KindleImport").start();
         }

@@ -122,8 +122,9 @@ final class StudyStore {
                 rate(item,grade,now);
             } else return false;
             db.setTransactionSuccessful();
-            return true;
         } finally { db.endTransaction(); }
+        if (grade != -1) LearningStats.changed();
+        return true;
     }
 
     private void rate(Item item,int grade,long now) {

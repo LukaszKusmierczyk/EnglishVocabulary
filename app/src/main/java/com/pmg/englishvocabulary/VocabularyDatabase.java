@@ -151,6 +151,7 @@ final class VocabularyDatabase extends SQLiteOpenHelper {
     void saveScore(long wordId, int score) {
         if (score < 1 || score > 10) throw new IllegalArgumentException();
         getWritableDatabase().execSQL("UPDATE words SET score=? WHERE id=?", new Object[]{score, wordId});
+        LearningStats.changed();
     }
 
     int threshold() {
@@ -164,6 +165,7 @@ final class VocabularyDatabase extends SQLiteOpenHelper {
         if (minimum < 1 || minimum > 10) throw new IllegalArgumentException();
         getWritableDatabase().execSQL("INSERT OR REPLACE INTO settings(name,value) VALUES('minimum_score',?)",
                 new Object[]{minimum});
+        LearningStats.changed();
     }
 
     int[] pendingCounts() {
@@ -220,6 +222,7 @@ final class VocabularyDatabase extends SQLiteOpenHelper {
         } finally {
             db.endTransaction();
         }
+        LearningStats.changed();
         StudyReminder.clear(appContext, wordId);
         StudyReminder.schedule(appContext);
     }
@@ -264,6 +267,7 @@ final class VocabularyDatabase extends SQLiteOpenHelper {
         } finally {
             db.endTransaction();
         }
+        LearningStats.changed();
         StudyReminder.schedule(appContext);
     }
 
