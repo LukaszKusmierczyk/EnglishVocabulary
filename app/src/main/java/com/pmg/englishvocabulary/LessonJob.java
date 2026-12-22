@@ -8,6 +8,9 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteFullException;
+import android.database.sqlite.SQLiteException;
+import android.util.Log;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -88,8 +91,11 @@ public final class LessonJob extends JobService {
                     if (row.moveToFirst() && row.isNull(0)) app.getSystemService(JobScheduler.class).cancel(JOB_ID);
                 }
             } catch (RuntimeException e) {
-                MAIN.post(() -> android.widget.Toast.makeText(app,
-                        "Nie udało się przetworzyć zadania. Sprawdź ustawienia i wolne miejsce.",
+                logFailure("Batch", e);
+                String reason = e instanceof SQLiteFullException ? "Brak miejsca na zapis lekcji."
+                        : e instanceof SQLiteException ? "Błąd lokalnej bazy danych."
+                        : "Błąd obsługi Batch API (" + e.getClass().getSimpleName() + ").";
+                MAIN.post(() -> android.widget.Toast.makeText(app, reason,
                         android.widget.Toast.LENGTH_LONG).show());
             } finally {
                 MAIN.post(() -> {
@@ -122,6 +128,7 @@ public final class LessonJob extends JobService {
         }
         BatchApi api = new BatchApi(config[1]);
         JSONObject batch;
+        boolean scheduled;
         if (file == null) {
             BatchPayload payload = helper.prepareLessonPrompts(config[0]);
             if (payload.expected.length() == 0) {
@@ -129,10 +136,11 @@ public final class LessonJob extends JobService {
                 return;
             }
             file = api.upload(payload.jsonl);
-            schedule(app);
             expected = payload.expected.toString();
             db.execSQL("UPDATE lesson_job SET file_id=?,expected=?,status=?",
                     new Object[]{file, expected, "Przesłano plik. Sprawdzam utworzenie zadania…"});
+            // Persist the upload before attempting background work or a billable request.
+            scheduled = schedule(app);
             try {
                 batch = api.create(file);
             } catch (BatchApi.HttpError e) {
@@ -142,7 +150,7 @@ public final class LessonJob extends JobService {
                 throw e;
             }
         } else {
-            schedule(app);
+            scheduled = schedule(app);
             batch = batchId == null ? api.find(file) : api.status(batchId);
             if (batch == null) {
                 message(db, "Brak potwierdzenia zadania. Sprawdź Batches w OpenAI. Plik: " + file);
@@ -171,15 +179,28 @@ public final class LessonJob extends JobService {
                 JSONObject counts = batch.optJSONObject("request_counts");
                 String progress = counts == null ? "" : " • Paczki: " + counts.optInt("completed")
                         + "/" + counts.optInt("total") + ", błędy: " + counts.optInt("failed");
-                message(db, "OpenAI: " + state + progress);
+                String hint = scheduled ? "" : "\nAutomatyczne sprawdzanie niedostępne. Użyj Check Status.";
+                message(db, "OpenAI: " + state + progress + hint);
         }
     }
 
-    private static void schedule(Context context) {
-        JobScheduler scheduler = context.getSystemService(JobScheduler.class);
-        for (JobInfo job : scheduler.getAllPendingJobs()) if (job.getId() == JOB_ID) return;
-        scheduler.schedule(new JobInfo.Builder(JOB_ID, new ComponentName(context, LessonJob.class))
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                .setPersisted(true).setPeriodic(15 * 60 * 1000L).build());
+    private static void logFailure(String stage, RuntimeException error) {
+        // Avoid logging exception messages, which may contain user data or HTTP headers.
+        Log.e("LessonJob", stage + ": " + error.getClass().getSimpleName()
+                + " " + java.util.Arrays.toString(error.getStackTrace()));
+    }
+
+    private static boolean schedule(Context context) {
+        try {
+            JobScheduler scheduler = context.getSystemService(JobScheduler.class);
+            for (JobInfo job : scheduler.getAllPendingJobs()) if (job.getId() == JOB_ID) return true;
+            JobInfo job = new JobInfo.Builder(JOB_ID, new ComponentName(context, LessonJob.class))
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                    .setPersisted(true).setPeriodic(15 * 60 * 1000L).build();
+            return scheduler.schedule(job) == JobScheduler.RESULT_SUCCESS;
+        } catch (RuntimeException e) {
+            logFailure("JobScheduler", e);
+            return false;
+        }
     }
 }
