@@ -17,6 +17,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.Button;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
@@ -173,7 +174,47 @@ public class VocabularyActivity extends EnglishActivity {
             }
             row.addView(cell, new LinearLayout.LayoutParams(0, -1, i == 3 ? 0.75f : 1f));
         }
+        ImageButton trash = new ImageButton(this, null, android.R.attr.borderlessButtonStyle);
+        if (header) {
+            trash.setBackgroundColor(0xffdeefec);
+            trash.setEnabled(false);
+            trash.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        } else {
+            trash.setImageResource(android.R.drawable.ic_menu_delete);
+            trash.setColorFilter(0xffa33333);
+        }
+        trash.setMinimumHeight(4 * pad);
+        row.addView(trash, 4 * pad, -1);
         return row;
+    }
+
+    private void confirmDelete(WordRow item) {
+        String word = item.cells[0];
+        new AlertDialog.Builder(this)
+                .setTitle("Delete “" + word + "”?")
+                .setMessage("This permanently removes the word, its examples, lesson and review history. " +
+                        "Future Kindle imports will skip this word.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Delete", (dialog, which) -> {
+                    generate.setEnabled(false);
+                    worker.execute(() -> {
+                        String message;
+                        try (VocabularyDatabase db = new VocabularyDatabase(getApplicationContext())) {
+                            if (db.deleteWord(item.id, word)) {
+                                StudyReminder.clear(getApplicationContext(), item.id);
+                                StudyReminder.schedule(getApplicationContext());
+                                message = "Deleted “" + word + "”.";
+                            } else {
+                                message = "Word unavailable or generation in progress. Try again later.";
+                            }
+                        } catch (SQLiteException | JSONException e) {
+                            message = "Could not delete the word.";
+                        }
+                        String result = message;
+                        runOnUiThread(() -> Toast.makeText(getApplicationContext(), result, Toast.LENGTH_SHORT).show());
+                    });
+                    refresh(0);
+                }).show();
     }
 
     private void sort(SortColumn selected) {
@@ -250,7 +291,7 @@ public class VocabularyActivity extends EnglishActivity {
                     else if (!generated) remaining++;
                     String date = cursor.isNull(1) ? "Unknown date" : format.format(new Date(cursor.getLong(1)));
                     rows.add(new WordRow(cursor.getLong(5), cursor.getString(0), date, generated,
-                            score, cursor.getInt(4), excluded));
+                            score, cursor.getInt(4), excluded, cursor.getInt(6) != 0));
                 }
                 int count = remaining;
                 int below = skipped;
@@ -327,13 +368,15 @@ public class VocabularyActivity extends EnglishActivity {
         final String[] cells;
         final boolean excluded, generated;
 
-        WordRow(long id, String word, String date, boolean generated, int score, int frequency, boolean excluded) {
+        WordRow(long id, String word, String date, boolean generated, int score, int frequency,
+                boolean excluded, boolean started) {
             this.id = id;
             this.score = score;
             this.automatic = WordFrequency.score(frequency);
             this.excluded = excluded;
             this.generated = generated;
-            cells = new String[]{word, date, generated ? "Ready" : "Generate",
+            String status = started ? "Started" : "Ready";
+            cells = new String[]{word, date, generated ? status : "Generate",
                     score + (score != automatic ? " ✎" : frequency == 0 ? "*" : "") + (excluded ? "\nskip" : "")};
         }
     }
@@ -373,6 +416,11 @@ public class VocabularyActivity extends EnglishActivity {
             score.setMinHeight(Math.round(48 * getResources().getDisplayMetrics().density));
             score.setContentDescription("Change score for " + entry[0] + ", currently " + item.score + " out of 10");
             score.setOnClickListener(v -> editScore(item));
+            View trash = line.getChildAt(4);
+            trash.setContentDescription("Delete " + entry[0]);
+            trash.setEnabled(!waiting);
+            trash.setAlpha(waiting ? 0.35f : 1f);
+            trash.setOnClickListener(v -> confirmDelete(item));
             return line;
         }
     }

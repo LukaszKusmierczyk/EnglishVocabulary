@@ -31,6 +31,8 @@ final class VocabularyDatabase extends SQLiteOpenHelper {
             "generated BOOLEAN NOT NULL DEFAULT 0 CHECK (generated IN (0, 1))";
     private static final String CREATE_SETTINGS =
             "CREATE TABLE settings (name TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)";
+    private static final String CREATE_DELETED_WORDS =
+            "CREATE TABLE deleted_words (stem TEXT PRIMARY KEY NOT NULL)";
     private static final String KINDLE_QUERY =
             "SELECT w.stem, l.usage FROM WORDS w LEFT JOIN LOOKUPS l ON w.id = l.word_key " +
             "WHERE w.lang = 'en' COLLATE NOCASE AND w.stem IS NOT NULL ORDER BY l.rowid";
@@ -41,12 +43,13 @@ final class VocabularyDatabase extends SQLiteOpenHelper {
             "WHERE w.generated = 0 AND w.score >= ? ORDER BY w.id";
 
     VocabularyDatabase(Context context) {
-        super(context, "vocabulary.db", null, 9);
+        super(context, "vocabulary.db", null, 10);
         appContext = context.getApplicationContext();
     }
 
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL(CREATE_SETTINGS);
+        db.execSQL(CREATE_DELETED_WORDS);
         createVocabularyTables(db);
         createLessonTables(db);
         addScores(db);
@@ -90,6 +93,7 @@ final class VocabularyDatabase extends SQLiteOpenHelper {
         if (oldVersion < 7) addScores(db);
         if (oldVersion < 8) StudyStore.create(db);
         if (oldVersion < 9) translateJobStatus(db);
+        if (oldVersion < 10) db.execSQL(CREATE_DELETED_WORDS);
     }
 
     // Older builds stored rendered messages. Keep counts and batch IDs on upgrade.
@@ -145,6 +149,30 @@ final class VocabularyDatabase extends SQLiteOpenHelper {
                 update.bindLong(3, rows.getLong(0));
                 update.executeUpdateDelete();
             }
+        }
+    }
+
+    boolean deleteWord(long id, String stem) throws JSONException {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            if (LessonJob.running() || SingleLesson.pending(id) || batchWordIds().contains(id))
+                return false;
+            String[] key = {Long.toString(id)};
+            for (String table : new String[]{"reviews", "cards", "studying", "lessons"})
+                db.delete(table, "word_id=?", key);
+            db.delete("examples", "stem=?", new String[]{stem});
+            if (db.delete("words", "id=? AND stem=?", new String[]{key[0], stem}) != 1)
+                return false;
+            db.execSQL("INSERT OR IGNORE INTO deleted_words(stem) VALUES(?)", new Object[]{stem});
+            // A stale notification must never point to a different word after import.
+            db.execSQL("INSERT OR REPLACE INTO settings(name,value) VALUES('last_deleted_id'," +
+                    "MAX(?, COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE name='last_deleted_id'),0)))",
+                    new Object[]{id});
+            db.setTransactionSuccessful();
+            return true;
+        } finally {
+            db.endTransaction();
         }
     }
 
@@ -284,13 +312,15 @@ final class VocabularyDatabase extends SQLiteOpenHelper {
                 order = "imported_at IS NULL, imported_at" + direction + ", stem ASC";
                 break;
             case GENERATED:
-                order = "generated" + direction + ", stem ASC";
+                order = "generated" + direction + ", learning_started" + direction + ", stem ASC";
                 break;
             default:
                 order = "stem" + direction;
         }
         return getReadableDatabase().rawQuery(
-                "SELECT stem, imported_at, generated, score, frequency_count, id FROM words ORDER BY " + order, null);
+                "SELECT stem, imported_at, generated, score, frequency_count, id, " +
+                "s.started IS NOT NULL AS learning_started FROM words w " +
+                "LEFT JOIN studying s ON s.word_id=w.id ORDER BY " + order, null);
     }
 
     String getPrompt() throws IOException {
@@ -338,16 +368,24 @@ final class VocabularyDatabase extends SQLiteOpenHelper {
         SQLiteDatabase db = getWritableDatabase();
         int added = 0;
         db.beginTransaction();
-        try (SQLiteStatement word = db.compileStatement("INSERT OR IGNORE INTO words (stem, imported_at, score, frequency_count) VALUES (?, ?, ?, ?)");
+        try (SQLiteStatement word = db.compileStatement("INSERT OR IGNORE INTO words (stem, imported_at, score, frequency_count, id) VALUES (?, ?, ?, ?, ?)");
              SQLiteStatement example = db.compileStatement("INSERT OR IGNORE INTO examples (stem, usage) VALUES (?, ?)")) {
+            Set<String> deleted = new HashSet<>();
+            try (Cursor excluded = db.rawQuery("SELECT stem FROM deleted_words", null)) {
+                while (excluded.moveToNext()) deleted.add(excluded.getString(0));
+            }
             word.bindLong(2, System.currentTimeMillis());
+            long nextId = android.database.DatabaseUtils.longForQuery(db,
+                    "SELECT MAX(COALESCE((SELECT MAX(id) FROM words),0), COALESCE(" +
+                    "(SELECT CAST(value AS INTEGER) FROM settings WHERE name='last_deleted_id'),0)) + 1", null);
             while (rows.moveToNext()) {
                 String stem = rows.getString(0).trim().toLowerCase(Locale.ROOT);
-                if (stem.isEmpty()) continue;
+                if (stem.isEmpty() || deleted.contains(stem)) continue;
                 word.bindString(1, stem);
                 int count = frequencies().count(stem);
                 word.bindLong(3, WordFrequency.score(count));
                 word.bindLong(4, count);
+                word.bindLong(5, nextId + added);
                 added += word.executeUpdateDelete();
                 if (!rows.isNull(1)) {
                     String usage = rows.getString(1).trim();
