@@ -366,7 +366,7 @@ public class VocabularyActivity extends EnglishActivity {
         final long id;
         final int score, automatic;
         final String[] cells;
-        final boolean excluded, generated;
+        final boolean excluded, generated, started;
 
         WordRow(long id, String word, String date, boolean generated, int score, int frequency,
                 boolean excluded, boolean started) {
@@ -375,9 +375,18 @@ public class VocabularyActivity extends EnglishActivity {
             this.automatic = WordFrequency.score(frequency);
             this.excluded = excluded;
             this.generated = generated;
+            this.started = started;
             String status = started ? "Started" : "Ready";
             cells = new String[]{word, date, generated ? status : "Generate",
                     score + (score != automatic ? " ✎" : frequency == 0 ? "*" : "") + (excluded ? "\nskip" : "")};
+        }
+
+        int backgroundColor(boolean pending) {
+            if (pending) return 0xffefe6ff;
+            if (started) return 0xffd9f4e3;
+            if (generated) return 0xfffff9b8;
+            if (excluded) return 0xfffff0d4;
+            return 0xffffdada;
         }
     }
 
@@ -391,7 +400,8 @@ public class VocabularyActivity extends EnglishActivity {
             LinearLayout line = recycled == null ? row(false) : (LinearLayout) recycled;
             WordRow item = getItem(position);
             String[] entry = item.cells;
-            line.setBackgroundColor(item.excluded ? 0xfffff4df : 0xffffffff);
+            boolean waiting = batchWords.contains(item.id) || SingleLesson.pending(item.id);
+            line.setBackgroundColor(item.backgroundColor(waiting));
             for (int i = 0; i < entry.length; i++) ((TextView) line.getChildAt(i)).setText(entry[i]);
             TextView word = (TextView) line.getChildAt(0);
             word.setTextColor(item.generated ? 0xff00685f : 0xff172d39);
@@ -402,11 +412,11 @@ public class VocabularyActivity extends EnglishActivity {
                     VocabularyActivity.this, LessonActivity.class).putExtra(LessonActivity.WORD_ID, item.id)) : null);
             word.setClickable(item.generated);
             TextView action = (TextView) line.getChildAt(2);
-            boolean waiting = batchWords.contains(item.id) || SingleLesson.pending(item.id);
             boolean available = !waiting && !item.generated && !SingleLesson.running() && !LessonJob.running();
             action.setText(waiting ? "Pending" : entry[2]);
-            action.setTextColor(waiting ? 0xff865600 : available || item.generated ? 0xff00685f : 0xff526575);
-            action.setBackgroundColor(available ? 0xffdeefec : 0x00000000);
+            action.setTextColor(waiting ? 0xff603a91 : available || item.generated ? 0xff00685f : 0xff526575);
+            action.setPaintFlags(available ? action.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG
+                    : action.getPaintFlags() & ~Paint.UNDERLINE_TEXT_FLAG);
             action.setContentDescription(available ? "Generate lesson: " + entry[0] : null);
             action.setOnClickListener(available ? v ->
                     SingleLesson.confirm(VocabularyActivity.this, item.id, entry[0], false) : null);
