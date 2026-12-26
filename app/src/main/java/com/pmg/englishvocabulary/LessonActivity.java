@@ -1,5 +1,6 @@
 package com.pmg.englishvocabulary;
 
+import android.content.res.ColorStateList;
 import android.database.sqlite.SQLiteException;
 import android.graphics.Typeface;
 import android.os.Bundle;
@@ -107,7 +108,13 @@ public class LessonActivity extends StudyScreen {
         label((item.slot == StudyStore.RELEARN ? "Relearning. " : "") +
                 "Your first flashcard is due " + options.values[3] + " min after you start.",16);
         Button start = button("Start Learning",() -> startLearning(item));
-        start.setTextSize(18);
+        start.setTextSize(20);
+        start.setTypeface(Typeface.DEFAULT_BOLD);
+        start.setMinHeight(16 * unit);
+        start.setBackgroundTintList(ColorStateList.valueOf(0xff00685f));
+        start.setTextColor(0xffffffff);
+        start.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_start_learning, 0, 0, 0);
+        start.setCompoundDrawablePadding(2 * unit);
     }
 
     private void startLearning(StudyStore.Item item) {
@@ -222,6 +229,16 @@ public class LessonActivity extends StudyScreen {
                 Toast.LENGTH_LONG).show();
     }
 
+    private void styleAnswerToggle(Button button, boolean visible) {
+        button.setText(visible ? "Hide" : "Show");
+        button.setBackgroundTintList(ColorStateList.valueOf(visible ? 0xffffe3bd : 0xffdceeff));
+        int ink = visible ? 0xff803800 : 0xff134e85;
+        button.setTextColor(ink);
+        button.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0,
+                visible ? R.drawable.ic_collapse : R.drawable.ic_expand, 0);
+        button.setCompoundDrawableTintList(ColorStateList.valueOf(ink));
+    }
+
     private void exercises(JSONArray items) {
         if (items == null || items.length() == 0) return;
         text("Exercises", 19, true);
@@ -233,14 +250,16 @@ public class LessonActivity extends StudyScreen {
             if (answer.isEmpty()) continue;
             Button toggle = new Button(this);
             toggle.setAllCaps(false);
-            toggle.setText("Show");
+            toggle.setTypeface(Typeface.DEFAULT_BOLD);
+            toggle.setCompoundDrawablePadding(2 * unit);
+            styleAnswerToggle(toggle, false);
             page.addView(toggle);
             TextView solution = text(answer, 17, false);
             solution.setVisibility(View.GONE);
             toggle.setOnClickListener(v -> {
                 boolean show = solution.getVisibility() == View.GONE;
                 solution.setVisibility(show ? View.VISIBLE : View.GONE);
-                toggle.setText(show ? "Hide" : "Show");
+                styleAnswerToggle(toggle, show);
             });
         }
     }
